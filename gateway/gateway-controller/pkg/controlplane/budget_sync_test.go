@@ -312,3 +312,23 @@ func TestSyncBudgets_OverlappingSyncsKeepTheNewerBudget(t *testing.T) {
 
 	assert.Equal(t, map[string]string{"b-new": "org-monthly"}, applier.stored)
 }
+
+// A sync still waiting for the one running when the client stops does not start a fetch: Stop
+// waits for every sync, and each fetch can take a full timeout.
+func TestSyncBudgets_QueuedSyncDoesNotFetchAfterStop(t *testing.T) {
+	var fetches atomic.Int32
+	client := newManifestTLSServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		fetches.Add(1)
+		_ = json.NewEncoder(w).Encode([]utils.ControlPlaneBudget{})
+	})
+	client.SetBudgetApplier(&namedBudgetApplier{stored: map[string]string{}})
+
+	client.budgetReconcileMu.Lock() // a sync is running
+	queued := make(chan struct{})
+	go func() { defer close(queued); client.syncBudgets() }()
+	client.cancel() // the client stops while the other sync runs
+	client.budgetReconcileMu.Unlock()
+	<-queued
+
+	assert.Zero(t, fetches.Load())
+}
