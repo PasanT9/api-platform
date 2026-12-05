@@ -1011,3 +1011,23 @@ func TestNewAuthentication(t *testing.T) {
 		assert.Nil(t, middleware)
 	})
 }
+
+// Without budgets or cost tracking the controller keeps no counter store, so it serves no
+// counter stream and holds no spend.
+func TestNoCounterStoreWhenBudgetsAndCostTrackingAreOff(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := &config.Config{}
+	cfg.Counters.Retention = time.Hour
+
+	store, costStore, inRedis, memory := newCounterStore(cfg, log)
+	assert.Nil(t, store)
+	assert.Nil(t, costStore)
+	assert.Nil(t, inRedis)
+	assert.Nil(t, memory)
+
+	cfg.AICostManagement.Budgets.Enabled = true
+	store, _, _, memory = newCounterStore(cfg, log)
+	require.NotNil(t, store)
+	assert.NotNil(t, memory)
+	_ = store.Close()
+}

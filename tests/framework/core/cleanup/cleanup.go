@@ -76,6 +76,8 @@ var (
 	KindPolicy           = Kind{Name: "policy", Order: 60}
 	KindSharedScope      = Kind{Name: "shared-scope", Order: 70}
 	KindCertificate      = Kind{Name: "certificate", Order: 80}
+	// A budget names an LLM provider by handle, so it deletes before LLM proxies and providers.
+	KindBudget = Kind{Name: "budget", Order: 81}
 	// LLMProxy and LLMProvider both delete before Secret: either can hold a credential as a
 	// {{ secret "handle" }} placeholder, and platform-api refuses to delete a secret still
 	// referenced by one (409 SECRET_IN_USE). LLMProxy also deletes before LLMProvider, since
@@ -106,6 +108,12 @@ type Resource struct {
 
 	// Description is optional context for a leak warning — a name, a tenant.
 	Description string
+
+	// Replica is the zero-based ordinal of the component replica that holds the resource,
+	// used when ByOrdinal is set: a block running more than one replica addresses each by
+	// ordinal.
+	Replica   int
+	ByOrdinal bool
 
 	cleanupFailures int
 }
