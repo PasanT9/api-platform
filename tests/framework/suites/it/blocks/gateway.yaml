@@ -711,6 +711,25 @@ blocks:
         features:
           - features/gateway/core/budget_jwt.feature
 
+  # Budgets on a gateway where backend and router errors run an API's fault policies instead of its
+  # response policies (gateway-budgets-fault-policies.toml, a gateway-wide setting the other blocks
+  # must not see): a budget must count and refuse correctly when an error never reaches the
+  # response phase.
+  - name: gateway-budgets-fault-policies
+    parallel: 1
+    components:
+      - name: platform-gateway
+        overlay: tests/framework/core/catalog/overlays/gateway-budgets-fault-policies.toml
+        db:
+          matrix: [sqlite, postgres, sqlserver]
+      - name: testbench
+    runners:
+      - name: budget-fault-path
+        tags: "gateway-version>1.2.0"
+        features:
+          - features/gateway/core/budget_errors.feature
+          - features/gateway/core/budget_fault_path.feature
+
   # Budgets with the gateway-controller's counters in Redis. Its own block: the Redis overlay
   # must not reach the other runners, and the scenario restarts the gateway.
   - name: gateway-budget-redis

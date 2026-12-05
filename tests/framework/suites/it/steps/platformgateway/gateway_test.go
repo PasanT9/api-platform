@@ -4362,3 +4362,16 @@ func TestServiceLogMarkerHelpers(t *testing.T) {
 	require.True(t, strings.HasSuffix(described, "tail"))
 	require.Equal(t, "short", serviceLog("short").Describe())
 }
+
+func TestJSONFieldIs(t *testing.T) {
+	body := []byte(`{"status":{"currentPeriod":{"spent":"0.0013","unpricedRequests":0}},"count":2}`)
+
+	require.True(t, jsonFieldIs(body, "status.currentPeriod.spent", "0.0013"))
+	require.True(t, jsonFieldIs(body, "status.currentPeriod.unpricedRequests", "0"), "a number reads as it is written")
+	require.True(t, jsonFieldIs(body, "count", "2"))
+	require.False(t, jsonFieldIs(body, "status.currentPeriod.spent", "0"), "another value")
+	require.False(t, jsonFieldIs(body, "status.currentPeriod.missing", "0"), "no such field")
+	require.False(t, jsonFieldIs(body, "status.currentPeriod.spent.deeper", "0.0013"), "a value is not an object")
+	require.False(t, jsonFieldIs([]byte(`not json`), "count", "2"))
+	require.False(t, jsonFieldIs([]byte(`[1,2]`), "count", "2"), "an array is not an object body")
+}

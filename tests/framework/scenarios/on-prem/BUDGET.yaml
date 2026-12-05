@@ -351,3 +351,47 @@ scenarios:
       refs:
         - feature: suites/it/features/gateway/core/budget_management.feature
           scenario: "A budget key that is in use or not well formed is refused"
+  - id: BUDGET-034
+    title: "Backend errors (500, 503, 429, 401, 502, one on a stream) of an LLM provider are passed on and never charged or counted as unpriced; the budget counts only the successes, with fault policies off and with handle_upstream_faults on."
+    priority: P1
+    ui:
+      status: exempt
+      reason: The gateway has no UI; budgets are managed through its management API.
+    it:
+      status: automated
+      refs:
+        - feature: suites/it/features/gateway/core/budget_errors.feature
+          scenario: "Backend errors are passed on and never charged, and the budget keeps counting successes"
+  - id: BUDGET-035
+    title: "An unreachable (503) and a timed-out (504) backend cost nothing and leave a healthy provider under the same budget counting and being refused as before."
+    priority: P1
+    ui:
+      status: exempt
+      reason: The gateway has no UI; budgets are managed through its management API.
+    it:
+      status: automated
+      refs:
+        - feature: suites/it/features/gateway/core/budget_errors.feature
+          scenario: "An unreachable and a timed-out backend cost nothing and do not disturb a healthy provider under the same budget"
+  - id: BUDGET-036
+    title: "A backend error behind an LLM proxy is passed on and charged on neither the proxy nor the provider hop."
+    priority: P1
+    ui:
+      status: exempt
+      reason: The gateway has no UI; budgets are managed through its management API.
+    it:
+      status: automated
+      refs:
+        - feature: suites/it/features/gateway/core/budget_errors.feature
+          scenario: "A backend error behind an LLM proxy is passed on and charged on neither hop"
+  - id: BUDGET-037
+    title: "With handle_upstream_faults on and fault policies on the provider, a backend error and a budget refusal both reach them; the refusal keeps 429 and Retry-After and reads as a throttling failure (code 900806); the budget is unaffected."
+    priority: P1
+    ui:
+      status: exempt
+      reason: The gateway has no UI; budgets are managed through its management API.
+    it:
+      status: automated
+      refs:
+        - feature: suites/it/features/gateway/core/budget_fault_path.feature
+          scenario: "A backend error and a budget refusal both reach the provider's fault policies and the budget is unaffected"

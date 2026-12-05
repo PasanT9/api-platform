@@ -613,6 +613,56 @@ func (g *Gateway) serviceRequestUntilLazyResource(
 	return g.funnel.Publish(ctx, last)
 }
 
+// serviceRequestUntilJSONField polls a service with GET until a field of its JSON answer, a dotted
+// path, has the expected value, then publishes the last response. It is for a value that follows
+// an action by a moment, such as a budget's spend, which the controller learns on the next sync.
+func (g *Gateway) serviceRequestUntilJSONField(ctx context.Context, method, service, path, field, want string) error {
+	if strings.ToUpper(method) != http.MethodGet {
+		return fmt.Errorf("waiting for a JSON field requires a GET request")
+	}
+	url, err := g.serviceURL(ctx, service, path)
+	if err != nil {
+		return err
+	}
+	if field, err = stepscommon.Expand(ctx, field); err != nil {
+		return err
+	}
+	if want, err = stepscommon.Expand(ctx, want); err != nil {
+		return err
+	}
+	accept := func(resp *httpx.Response) bool {
+		return resp != nil && resp.Succeeded() && jsonFieldIs(resp.Body, field, want)
+	}
+	last, err := retry.Until(ctx, retry.Options{Interval: 200 * time.Millisecond},
+		func(ctx context.Context) (*httpx.Response, error) {
+			resp, requestErr := g.funnel.Client().Do(ctx, httpx.Request{
+				Method: http.MethodGet, URL: url, Headers: g.scenarioHeaders(ctx),
+			}, 0, 0)
+			if requestErr != nil {
+				return nil, retry.Transient(requestErr)
+			}
+			return resp, nil
+		}, accept)
+	if err != nil {
+		return fmt.Errorf("waiting for GET %s to answer with %s = %q: %w", url, field, want, err)
+	}
+	if !accept(last) {
+		return fmt.Errorf("GET %s should answer with %s = %q; its last answer was %s", url, field, want, serviceLog(last.Body).Describe())
+	}
+	return g.funnel.Publish(ctx, last)
+}
+
+// jsonFieldIs reports whether a JSON object body has the dotted path field set to want, a number
+// written as it would be in a feature table.
+func jsonFieldIs(body []byte, field, want string) bool {
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return false
+	}
+	got, ok := lazyResourceField(doc, field)
+	return ok && got == want
+}
+
 // lazyResourceBody returns the body of the specified resource in a policy-engine config dump.
 func lazyResourceBody(body []byte, resourceID, resourceType string) (map[string]any, bool) {
 	var dump configDump
@@ -1287,6 +1337,8 @@ func (g *Gateway) register(sc *godog.ScenarioContext) {
 		g.serviceRequestUntilLazyResourcePresent)
 	sc.Step(`^I send a "([^"]*)" request to the "([^"]*)" service at "([^"]*)" until lazy resource "([^"]*)" of type "([^"]*)" has "([^"]*)" equal to "([^"]*)"$`,
 		g.serviceRequestUntilLazyResourceField)
+	sc.Step(`^I send a "([^"]*)" request to the "([^"]*)" service at "([^"]*)" until the JSON field "([^"]*)" is "([^"]*)"$`,
+		g.serviceRequestUntilJSONField)
 	sc.Step(`^the latest analytics event for path "([^"]*)" should (contain|not contain) (request|response) header "([^"]*)"(?: with value "([^"]*)")?$`,
 		g.analyticsHeader)
 	sc.Step(`^I reset the analytics collector$`, g.resetAnalyticsCollector)
@@ -1792,6 +1844,10 @@ var serviceEndpoints = map[string]struct {
 	// The Microsoft Entra ID mock, addressed like jev: the tenant a scenario names is its
 	// partition, so token request counts are scoped to the scenario.
 	"entra": {component: "testbench", endpoint: "entra"},
+	// The fault-injecting proxy in front of another testbench service: a scenario stores a script
+	// of failures under its own ID (PUT /test/scripts/<id>) and points an upstream at
+	// http://testbench:3026/${CTX:testbenchPartition}/<id>.
+	"fault-injection": {component: "testbench", endpoint: "fault-injection", partitioned: true},
 	// Metrics live on a DIFFERENT compose service from the one tests normally address —
 	// controller metrics on the controller, policy-engine metrics on the runtime — which the
 	// component contract resolves via Endpoint.Service. No base path: a scrape is not an API.
