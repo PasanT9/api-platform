@@ -28,6 +28,7 @@ import (
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/storage"
 	policyenginev1 "github.com/wso2/api-platform/sdk/core/policyengine"
 )
 
@@ -157,4 +158,34 @@ func TestCostStatsPlaceThePolicyWithoutBudgets(t *testing.T) {
 	budgetsOnly.AICostManagement.Budgets.Enabled = true
 	chain = NewRestAPITransformer(testRouterCfg(), budgetsOnly, defs).withBudgets(provider, nil)
 	assert.NotContains(t, chain[0].Parameters, "costStats", "budgets alone count no costs")
+}
+
+// The admitted token in the budget policy's parameters is a secret: whoever has it can stamp a
+// request to skip the budget. The route's sensitive values carry it, so the policy engine's
+// config dump masks it; with budgets and cost stats off the policy is not placed and nothing is added.
+func TestAdmittedTokenIsASensitiveValue(t *testing.T) {
+	transform := func(systemCfg *config.Config) (sensitive []string, given []string) {
+		given = make([]string, 1, 4) // spare room, to see that the stored config's list is not written to
+		given[0] = "resolved-secret"
+		cfg := restAPIWithEveryUpstreamShape("llm", models.KindLlmProvider, api.LLMProviderConfiguration{})
+		cfg.SensitiveValues = given
+		rdc, err := NewLLMTransformer(storage.NewConfigStore(), &certificateRows{}, testRouterCfg(), systemCfg, nil, nil).Transform(cfg)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"resolved-secret"}, cfg.SensitiveValues)
+		assert.Empty(t, given[:2][1], "the stored config's list is left as it was")
+		return rdc.SensitiveValues, given
+	}
+
+	off, _ := transform(&config.Config{})
+	assert.Equal(t, []string{"resolved-secret"}, off)
+
+	budgets := &config.Config{}
+	budgets.AICostManagement.Budgets.Enabled = true
+	on, _ := transform(budgets)
+	assert.Equal(t, []string{"resolved-secret", budgetAdmittedToken}, on)
+
+	stats := &config.Config{}
+	stats.AICostManagement.Tracking.Enabled = true
+	on, _ = transform(stats)
+	assert.Equal(t, []string{"resolved-secret", budgetAdmittedToken}, on)
 }

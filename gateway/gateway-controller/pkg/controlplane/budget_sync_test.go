@@ -25,6 +25,8 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -276,4 +278,37 @@ func TestSyncBudgets_KeepsBudgetsWhenTheControlPlaneHasNoBudgets(t *testing.T) {
 
 	assert.Empty(t, applier.applied)
 	assert.Empty(t, applier.deleted, "a control plane without budgets deletes nothing")
+}
+
+// Every connect runs a sync, so two can overlap. The older one's list, fetched before a
+// budget was made, must not delete the budget the newer one saved.
+func TestSyncBudgets_OverlappingSyncsKeepTheNewerBudget(t *testing.T) {
+	var requests atomic.Int32
+	olderFetching := make(chan struct{})
+	newerDone := make(chan struct{})
+	client := newManifestTLSServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			// The older sync's answer, made before the budget existed, arrives late: once
+			// the newer sync is done, or after a wait when that one is held back behind this one.
+			close(olderFetching)
+			select {
+			case <-newerDone:
+			case <-time.After(500 * time.Millisecond):
+			}
+			_ = json.NewEncoder(w).Encode([]utils.ControlPlaneBudget{})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(listOf(map[string]string{"b-new": "org-monthly"}))
+	})
+	applier := &namedBudgetApplier{stored: map[string]string{}}
+	client.SetBudgetApplier(applier)
+
+	var syncs sync.WaitGroup
+	syncs.Add(2)
+	go func() { defer syncs.Done(); client.syncBudgets() }()
+	<-olderFetching
+	go func() { defer syncs.Done(); client.syncBudgets(); close(newerDone) }()
+	syncs.Wait()
+
+	assert.Equal(t, map[string]string{"b-new": "org-monthly"}, applier.stored)
 }
