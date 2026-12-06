@@ -21,13 +21,21 @@ package utils
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +160,96 @@ func TestSendFailure_KeepsWhatTheNetworkReportsOnItsOwn(t *testing.T) {
 	t.Run("no error", func(t *testing.T) {
 		assert.NoError(t, SendFailure(&http.Request{}, nil))
 	})
+}
+
+// certMarker is a DNS name and a subject the server's certificate carries.
+const certMarker = "text-the-server-chose.example"
+
+// certificateServer is a TLS server whose certificate names certMarker, valid until notAfter
+// and for 127.0.0.1 too when forIP is set; it returns the server and a pool that trusts it.
+func certificateServer(t *testing.T, notAfter time.Time, forIP bool) (*httptest.Server, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: certMarker},
+		DNSNames:              []string{certMarker},
+		NotBefore:             time.Now().Add(-48 * time.Hour),
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	if forIP {
+		template.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	return server, pool
+}
+
+// The client's certificate errors print what the peer's certificate says (its DNS names, the
+// dates it is valid between), so a certificate that fails verification is reported by the
+// kind of failure only.
+func TestSendFailure_NeverQuotesThePeerCertificate(t *testing.T) {
+	for name, tc := range map[string]struct {
+		notAfter time.Time
+		forIP    bool
+		trusted  bool
+		host     string // what the URL names: a DNS name makes the client print the certificate's names
+		leaks    string // in the client's own error, to be gone from ours; "" when it prints nothing of the peer's
+		want     string
+	}{
+		"a certificate for another name": {
+			notAfter: time.Now().Add(time.Hour), trusted: true, host: "localhost",
+			leaks: certMarker, want: "not valid for the control plane's address",
+		},
+		"a certificate no trusted authority signed": {
+			notAfter: time.Now().Add(time.Hour), forIP: true, host: "127.0.0.1",
+			want: "not signed by a trusted authority",
+		},
+		"an expired certificate": {
+			notAfter: time.Now().Add(-time.Hour), forIP: true, trusted: true, host: "127.0.0.1",
+			leaks: "current time", want: "expired or is not yet valid",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server, pool := certificateServer(t, tc.notAfter, tc.forIP)
+			tlsConfig := &tls.Config{}
+			if tc.trusted {
+				tlsConfig.RootCAs = pool
+			}
+			client := &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}}
+			target := strings.Replace(server.URL, "127.0.0.1", tc.host, 1)
+			req, err := http.NewRequest(http.MethodPost, target+"/gateways/gw-1/pricing", strings.NewReader("{}"))
+			require.NoError(t, err)
+
+			_, err = client.Do(req)
+			require.Error(t, err)
+			if tc.leaks != "" {
+				require.Contains(t, err.Error(), tc.leaks, "the client's own error carries the peer's text")
+			}
+			got := SendFailure(req, err)
+
+			require.Error(t, got)
+			assert.NotContains(t, got.Error(), certMarker)
+			if tc.leaks != "" {
+				assert.NotContains(t, got.Error(), tc.leaks)
+			}
+			assert.Contains(t, got.Error(), tc.want)
+		})
+	}
 }
 
 func TestDecodeFailure_NamesTheFieldAndNeverThePayload(t *testing.T) {
