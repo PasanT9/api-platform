@@ -19,7 +19,9 @@
 package controlplane
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -234,4 +236,27 @@ func TestCanPushResources_OnlyWithBudgetsEnabled(t *testing.T) {
 	client.config.DeploymentSyncEnabled = true
 	client.SetBudgetApplier(nil)
 	assert.False(t, client.canPushResources())
+}
+
+// What the control plane says about a resource it failed to delete is its own text: the log names the
+// resource and not the text.
+func TestPushResources_TheControlPlanesErrorTextIsNotLogged(t *testing.T) {
+	const text = "text-the-control-plane-sent-back"
+	client, _ := captureResources(t, func(req utils.GatewayResourcesRequest) utils.GatewayResourcesResponse {
+		resp := utils.GatewayResourcesResponse{Resources: map[string]utils.GatewayResourceResult{}}
+		for _, item := range req.Deleted {
+			resp.Resources[item.DPID] = utils.GatewayResourceResult{Status: "failed", Error: text}
+		}
+		return resp
+	})
+	var logged bytes.Buffer
+	client.logger = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	seedBudget(t, client, "budget-a", "team-a", models.OriginGatewayAPI)
+	a, err := client.db.GetConfig("budget-a")
+	require.NoError(t, err)
+
+	client.pushResources(utils.GatewayResourcesRequest{Deleted: []utils.GatewayResource{toGatewayResource(a)}}, nil)
+
+	assert.NotContains(t, logged.String(), text)
+	assert.Contains(t, logged.String(), "budget-a", "the resource is named")
 }

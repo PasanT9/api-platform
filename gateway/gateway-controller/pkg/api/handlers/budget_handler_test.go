@@ -19,6 +19,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -449,4 +450,18 @@ func TestBudgetAPIErrorsAreGeneric(t *testing.T) {
 
 	server.budgetsEnabled = false
 	check("budgets off", postBudget(server, testBudgetBody), http.StatusNotFound)
+}
+
+// A body that cannot be read is refused without the parser's text, which can name a character of the
+// body: the log says so and does not repeat it.
+func TestCreateBudget_ParserTextIsNotLogged(t *testing.T) {
+	server := newBudgetTestServer(t)
+	var logged bytes.Buffer
+	server.logger = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	rec := postBudget(server, `{not json at all`)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, logged.String(), "Budget request could not be read")
+	assert.NotContains(t, logged.String(), "invalid character")
 }

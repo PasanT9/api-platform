@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -842,4 +843,30 @@ func TestImportArtifactRequest_JSON(t *testing.T) {
 	assert.Contains(t, string(data), `"status":"deployed"`)
 	assert.Contains(t, string(data), `"kind":"RestApi"`)
 	assert.Contains(t, string(data), `"name":"weather-api"`)
+}
+
+// What the control plane answers to a fetch or a push is its own text: the errors made from it, which
+// reach the logs, name the status and not the answer.
+func TestControlPlaneAnswersAreNotRepeatedInErrors(t *testing.T) {
+	const answer = "text-the-control-plane-sent-back"
+	server := newHTTPTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	svc := NewAPIUtilsService(PlatformAPIConfig{BaseURL: server.URL, Token: "test-token"}, testHTTPClient(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	_, err := svc.FetchBudgets()
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), answer)
+	assert.Contains(t, err.Error(), "500")
+
+	_, err = svc.PushGatewayResources("gw-1", GatewayResourcesRequest{})
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), answer)
+	assert.Contains(t, err.Error(), "500")
+	var statusErr *ControlPlaneStatusError
+	if assert.True(t, errors.As(err, &statusErr)) {
+		assert.Equal(t, http.StatusInternalServerError, statusErr.StatusCode)
+	}
 }

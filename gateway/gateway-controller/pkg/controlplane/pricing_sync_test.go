@@ -19,10 +19,13 @@
 package controlplane
 
 import (
+	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -226,3 +229,26 @@ func TestPricingFile_ComesFromTheLlmCostConfigElseTheDefaultMount(t *testing.T) 
 }
 
 func ptr(s string) *string { return &s }
+
+// What the control plane answers to the pricing push is its own text, so the log gives the status and
+// not the answer, on a refusal and on a failure that is retried.
+func TestPricingPush_TheControlPlanesAnswerIsNotLogged(t *testing.T) {
+	const answer = "text-the-control-plane-sent-back"
+	for _, status := range []int{http.StatusBadRequest, http.StatusServiceUnavailable} {
+		client := newManifestTLSServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(answer))
+		})
+		client.pushMaxAttempts = 2
+		client.pushRetryBaseWait = time.Millisecond
+		client.pushRetryMaxWait = 2 * time.Millisecond
+		var logged bytes.Buffer
+		client.logger = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		withPricing(t, client, smallCatalog)
+
+		client.pushPricingOnConnect(testGatewayID)
+
+		assert.NotContains(t, logged.String(), answer, "status %d", status)
+		assert.Contains(t, logged.String(), strconv.Itoa(status), "the status is logged")
+	}
+}

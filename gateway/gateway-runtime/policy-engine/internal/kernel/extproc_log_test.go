@@ -24,30 +24,50 @@ import (
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"github.com/stretchr/testify/assert"
-
-	"github.com/wso2/api-platform/common/redact"
-	"github.com/wso2/api-platform/gateway/gateway-runtime/policy-engine/internal/config"
-	"github.com/wso2/api-platform/gateway/gateway-runtime/policy-engine/internal/executor"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// A header a policy sets can carry a secret (the budget policy stamps a request with its
-// admitted token), so the debug log of what the engine answers masks the sensitive values.
-func TestDebugLogOfAResponseMasksSensitiveValues(t *testing.T) {
-	kernel := NewKernel()
-	kernel.SetSensitiveValues([]string{"admitted-token-value"})
-	server := NewExternalProcessorServer(kernel, executor.NewChainExecutor(nil, nil, nil),
-		config.TracingConfig{}, "", testMaxDecompressedBytes, testMaxDecompressedBytes, nil)
-	resp := &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_RequestHeaders{
-		RequestHeaders: &extprocv3.HeadersResponse{Response: &extprocv3.CommonResponse{
-			HeaderMutation: &extprocv3.HeaderMutation{SetHeaders: []*corev3.HeaderValueOption{
-				{Header: &corev3.HeaderValue{Key: "x-wso2-budget-admitted", RawValue: []byte("admitted-token-value")}},
-			}},
-		}},
-	}}
+// What the engine answers is logged by names and sizes only: a header's value can be a secret a caller
+// sent (an API key, a token) or one the gateway holds (the budget policy's admitted token), a body is a
+// caller's prompt, and metadata values are what policies worked out from both.
+func TestDebugLogOfAResponseShowsNamesAndSizesOnly(t *testing.T) {
+	const secret = "caller-secret-value"
+	headers := func(key string, raw bool) *corev3.HeaderValueOption {
+		h := &corev3.HeaderValue{Key: key}
+		if raw {
+			h.RawValue = []byte(secret)
+		} else {
+			h.Value = secret
+		}
+		return &corev3.HeaderValueOption{Header: h}
+	}
+	mutation := &extprocv3.CommonResponse{
+		HeaderMutation: &extprocv3.HeaderMutation{
+			SetHeaders:    []*corev3.HeaderValueOption{headers("x-wso2-budget-admitted", true), headers("authorization", false), headers("x-api-key", true)},
+			RemoveHeaders: []string{"x-removed"},
+		},
+		BodyMutation: &extprocv3.BodyMutation{Mutation: &extprocv3.BodyMutation_Body{Body: []byte(secret + secret)}},
+	}
+	meta, err := structpb.NewStruct(map[string]any{"prompt": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	responses := map[string]*extprocv3.ProcessingResponse{
+		"request headers":  {Response: &extprocv3.ProcessingResponse_RequestHeaders{RequestHeaders: &extprocv3.HeadersResponse{Response: mutation}}, DynamicMetadata: meta},
+		"response headers": {Response: &extprocv3.ProcessingResponse_ResponseHeaders{ResponseHeaders: &extprocv3.HeadersResponse{Response: mutation}}},
+		"request body":     {Response: &extprocv3.ProcessingResponse_RequestBody{RequestBody: &extprocv3.BodyResponse{Response: mutation}}},
+		"refusal": {Response: &extprocv3.ProcessingResponse_ImmediateResponse{ImmediateResponse: &extprocv3.ImmediateResponse{
+			Headers: mutation.HeaderMutation, Body: []byte(secret)}}},
+	}
+	for phase, resp := range responses {
+		logged := responseForLog(resp)
 
-	logged := server.redactedForLog(resp)
-
-	assert.NotContains(t, logged, "admitted-token-value")
-	assert.Contains(t, logged, "x-wso2-budget-admitted", "the rest of the response is still logged")
-	assert.Contains(t, logged, redact.RedactedPlaceholder)
+		assert.NotContains(t, logged, secret, phase)
+		for _, name := range []string{"x-wso2-budget-admitted", "authorization", "x-api-key"} {
+			assert.Contains(t, logged, name, "%s: a header is named", phase)
+		}
+		assert.Contains(t, logged, "x-removed", phase)
+		assert.Equal(t, secret, string(mutation.HeaderMutation.SetHeaders[0].Header.RawValue), "%s: the response sent to Envoy is not changed", phase)
+	}
+	assert.Contains(t, responseForLog(responses["request body"]), "<38 bytes>", "a body shows its size")
 }
