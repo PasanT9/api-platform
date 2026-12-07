@@ -42,7 +42,7 @@ func TestParseError_TheCausesTextIsNotInTheMessage(t *testing.T) {
 }
 
 func TestApplyControlPlaneBudget_ABudgetThatIsNotJSONIsNotQuoted(t *testing.T) {
-	svc, _ := newTestService(t, true)
+	svc, _ := newTestService(t)
 	bad := utils.ControlPlaneBudget{
 		BudgetID:  "0193f1c2-0000-7000-8000-0000000000c1",
 		UpdatedAt: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC),

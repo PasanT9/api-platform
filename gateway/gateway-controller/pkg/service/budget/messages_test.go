@@ -92,7 +92,7 @@ func TestAssertGeneric_CatchesTheOldWording(t *testing.T) {
 // Every refusal the service gives beyond the field tables: fixed fields, an unknown provider, an
 // artifact ID that is not a UUID, a name that is taken.
 func TestMessages_OfServiceRefusalsAreGeneric(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 

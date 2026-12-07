@@ -58,16 +58,16 @@ const validBudget = `{
   }
 }`
 
-func newTestService(t *testing.T, pushEnabled bool) (*Service, storage.Storage) {
+func newTestService(t *testing.T) (*Service, storage.Storage) {
 	t.Helper()
-	svc, db, _ := newTestServiceWithPath(t, pushEnabled)
+	svc, db, _ := newTestServiceWithPath(t)
 	return svc, db
 }
 
 // newTestServiceWithPath also returns the SQLite file, for tests that read the rows directly.
-func newTestServiceWithPath(t *testing.T, pushEnabled bool) (*Service, storage.Storage, string) {
+func newTestServiceWithPath(t *testing.T) (*Service, storage.Storage, string) {
 	t.Helper()
-	env := newTestEnv(t, pushEnabled, nil)
+	env := newTestEnv(t, nil)
 	return env.svc, env.db, env.path
 }
 
@@ -99,7 +99,7 @@ func (h *recordingEventHub) CleanUpEvents() error                            { r
 func (h *recordingEventHub) Close() error                                    { return nil }
 
 // newTestEnv builds a testEnv. A non-nil publisher replaces the real one.
-func newTestEnv(t *testing.T, pushEnabled bool, publisher Publisher) testEnv {
+func newTestEnv(t *testing.T, publisher Publisher) testEnv {
 	t.Helper()
 	metrics.Init()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -118,7 +118,7 @@ func newTestEnv(t *testing.T, pushEnabled bool, publisher Publisher) testEnv {
 		publisher = utils.NewBudgetPublisher(db, resources)
 	}
 	events := &recordingEventHub{}
-	return testEnv{svc: NewService(db, publisher, events, "test-gateway", logger, pushEnabled), db: db, path: path, resources: resources, events: events}
+	return testEnv{svc: NewService(db, publisher, events, "test-gateway", logger), db: db, path: path, resources: resources, events: events}
 }
 
 // seedLLMProvider stores an LLM provider so budgets can name it.
@@ -140,7 +140,7 @@ func seedLLMProvider(t *testing.T, db storage.Storage, name string) {
 }
 
 func TestCreate_AcceptsYAML(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	body := `apiVersion: gateway.api-platform.choreolabs.com/v1
 kind: Budget
 metadata:
@@ -160,11 +160,11 @@ spec:
 	require.NotNil(t, budget.Spec.Limit.SplitBy)
 	assert.Equal(t, api.BudgetSplitTypeLlmProvider, budget.Spec.Limit.SplitBy.Type)
 	assert.Nil(t, budget.Spec.Filters)
-	assert.Empty(t, cfg.CPSyncStatus, "no push-up when deployment sync is off")
+	assert.Empty(t, cfg.CPSyncStatus)
 }
 
 func TestCreate_DuplicateNameConflicts(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 
@@ -216,7 +216,7 @@ func TestCreate_RejectsInvalidBudgets(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Contains(t, validBudget, tc.from, "test case does not apply")
-			svc, _ := newTestService(t, false)
+			svc, _ := newTestService(t)
 			body := strings.Replace(validBudget, tc.from, tc.to, 1)
 
 			_, err := svc.Create(CreateParams{Body: []byte(body)})
@@ -234,7 +234,7 @@ func TestCreate_RejectsInvalidBudgets(t *testing.T) {
 }
 
 func TestCreate_ReportsEveryError(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	body := strings.NewReplacer(`"blockAt": 95`, `"blockAt": 0`, `"period": "month"`, `"period": "year"`).Replace(validBudget)
 
 	_, err := svc.Create(CreateParams{Body: []byte(body)})
@@ -245,14 +245,14 @@ func TestCreate_ReportsEveryError(t *testing.T) {
 }
 
 func TestCreate_RejectsUnparseableBody(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(`{"kind": `)})
 	var parseErr *ParseError
 	require.True(t, errors.As(err, &parseErr), "got %v", err)
 }
 
 func TestGetAndList(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 	_, err = svc.Create(CreateParams{Body: []byte(strings.Replace(validBudget, "research-team-monthly", "org-daily", 1))})
@@ -271,7 +271,7 @@ func TestGetAndList(t *testing.T) {
 }
 
 func TestUpdate_ChangesEditableFields(t *testing.T) {
-	svc, _ := newTestService(t, true)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 
@@ -281,9 +281,8 @@ func TestUpdate_ChangesEditableFields(t *testing.T) {
 		`"limit":`, `"status": "inactive", "exemptions": [{"type": "attribute", "expression": "request.Auth.Subject == 'alice'"}], "limit":`,
 	).Replace(validBudget)
 
-	updated, err := svc.Update(UpdateParams{Name: "research-team-monthly", Body: []byte(body)})
+	_, err = svc.Update(UpdateParams{Name: "research-team-monthly", Body: []byte(body)})
 	require.NoError(t, err)
-	assert.Equal(t, models.CPSyncStatusPending, updated.CPSyncStatus)
 
 	got, err := svc.Get("research-team-monthly")
 	require.NoError(t, err)
@@ -306,7 +305,7 @@ func TestUpdate_RejectsFixedFieldChanges(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, _ := newTestService(t, false)
+			svc, _ := newTestService(t)
 			_, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 			require.NoError(t, err)
 
@@ -330,7 +329,7 @@ func TestUpdate_OmittedAndEmptyFiltersAreTheSame(t *testing.T) {
 		{"stored with an empty list, updated without", `, "filters": []`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, _ := newTestService(t, false)
+			svc, _ := newTestService(t)
 			_, err := svc.Create(CreateParams{Body: []byte(fmt.Sprintf(noFilters, tc.created))})
 			require.NoError(t, err)
 			_, err = svc.Update(UpdateParams{Name: "org-wide", Body: []byte(fmt.Sprintf(noFilters, tc.updated))})
@@ -340,7 +339,7 @@ func TestUpdate_OmittedAndEmptyFiltersAreTheSame(t *testing.T) {
 }
 
 func TestUpdate_NameMustMatchAndBudgetMustExist(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 
@@ -356,7 +355,7 @@ func TestUpdate_NameMustMatchAndBudgetMustExist(t *testing.T) {
 }
 
 func TestControlPlaneBudgetsAreReadOnly(t *testing.T) {
-	svc, db := newTestService(t, false)
+	svc, db := newTestService(t)
 	created, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 	// Store a second budget as if it came from the control plane.
@@ -379,7 +378,7 @@ func TestControlPlaneBudgetsAreReadOnly(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
-	svc, db := newTestService(t, false)
+	svc, db := newTestService(t)
 	created, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 
@@ -395,7 +394,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestCreate_RejectsUnknownProvider(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 
 	_, err := svc.Create(CreateParams{Body: []byte(strings.Replace(validBudget, `"id": "openai"`, `"id": "mistral"`, 1))})
 
@@ -555,7 +554,7 @@ func readRows(t *testing.T, raw *sql.DB, uuid string) (*artifactRow, string, boo
 func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 	for i, shape := range supportedBudgetShapes() {
 		t.Run(shape.name, func(t *testing.T) {
-			svc, _, dbPath := newTestServiceWithPath(t, true)
+			svc, _, dbPath := newTestServiceWithPath(t)
 			raw, err := sql.Open("sqlite3", dbPath)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = raw.Close() })
@@ -582,7 +581,7 @@ func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 			assert.Equal(t, "v1", row.version)
 			assert.Equal(t, "deployed", row.desiredState)
 			assert.Equal(t, "gateway_api", row.origin)
-			assert.Equal(t, "pending", row.cpSyncStatus.String)
+			assert.False(t, row.cpSyncStatus.Valid, "a gateway budget is not marked for control-plane sync")
 			var stored map[string]any
 			require.NoError(t, json.Unmarshal([]byte(configuration), &stored))
 			assert.Equal(t, want, normalise(t, stored["spec"]), "budgets.configuration spec")
@@ -673,7 +672,7 @@ func TestBudgetShapes_RejectsUnsupported(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, db := newTestService(t, false)
+			svc, db := newTestService(t)
 			body, err := json.Marshal(map[string]any{
 				"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
 				"metadata": map[string]any{"name": "rejected"}, "spec": tc.spec,
@@ -698,7 +697,7 @@ func TestBudgetShapes_RejectsUnsupported(t *testing.T) {
 }
 
 func TestBudgetShapes_KeepsLabelsAndChecksTheirKeys(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	body := func(name string, labels []any) []byte {
 		b, err := json.Marshal(map[string]any{
 			"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
@@ -724,7 +723,7 @@ func TestBudgetShapes_KeepsLabelsAndChecksTheirKeys(t *testing.T) {
 }
 
 func TestService_PublishesActiveBudgetsToThePolicyEngine(t *testing.T) {
-	env := newTestEnv(t, false, nil)
+	env := newTestEnv(t, nil)
 	published := func() map[string]*storage.LazyResource {
 		return env.resources.GetResourcesByType(utils.LazyResourceTypeBudget)
 	}
@@ -754,7 +753,7 @@ func TestService_PublishesActiveBudgetsToThePolicyEngine(t *testing.T) {
 }
 
 func TestService_InactiveBudgetIsStoredButNotPublished(t *testing.T) {
-	env := newTestEnv(t, false, nil)
+	env := newTestEnv(t, nil)
 	inactive := strings.Replace(validBudget, `"limit":`, `"status": "inactive", "limit":`, 1)
 
 	_, err := env.svc.Create(CreateParams{Body: []byte(inactive)})
@@ -771,7 +770,7 @@ type failingPublisher struct{}
 func (failingPublisher) Publish(string) error { return errors.New("snapshot failed") }
 
 func TestService_TellsOtherReplicas(t *testing.T) {
-	env := newTestEnv(t, false, nil)
+	env := newTestEnv(t, nil)
 
 	_, err := env.svc.Create(CreateParams{Body: []byte(validBudget), CorrelationID: "corr-1"})
 	require.NoError(t, err)
@@ -791,7 +790,7 @@ func TestService_TellsOtherReplicas(t *testing.T) {
 }
 
 func TestService_RejectedChangesTellNoOne(t *testing.T) {
-	env := newTestEnv(t, false, nil)
+	env := newTestEnv(t, nil)
 
 	_, err := env.svc.Create(CreateParams{Body: []byte(strings.Replace(validBudget, `"500.00"`, `"0"`, 1))})
 	require.Error(t, err)
@@ -801,7 +800,7 @@ func TestService_RejectedChangesTellNoOne(t *testing.T) {
 }
 
 func TestService_PublishFailureStillTellsOtherReplicas(t *testing.T) {
-	env := newTestEnv(t, false, failingPublisher{})
+	env := newTestEnv(t, failingPublisher{})
 
 	_, err := env.svc.Create(CreateParams{Body: []byte(validBudget)})
 
@@ -812,7 +811,7 @@ func TestService_PublishFailureStillTellsOtherReplicas(t *testing.T) {
 }
 
 func TestCreate_UUIDFromTheArtifactIDAnnotation(t *testing.T) {
-	env := newTestEnv(t, false, nil)
+	env := newTestEnv(t, nil)
 	const given = "0193f1c2-1111-7000-8000-000000000001"
 	annotated := strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
 		`"metadata": {"name": "research-team-monthly", "annotations": {"gateway.api-platform.wso2.com/artifact-id": "`+given+`"}}`, 1)
@@ -831,8 +830,8 @@ func TestCreate_UUIDFromTheArtifactIDAnnotation(t *testing.T) {
 }
 
 func TestCreate_GeneratesAUUIDWithoutTheAnnotation(t *testing.T) {
-	first := newTestEnv(t, false, nil)
-	second := newTestEnv(t, false, nil) // another gateway
+	first := newTestEnv(t, nil)
+	second := newTestEnv(t, nil) // another gateway
 
 	a, err := first.svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
@@ -844,7 +843,7 @@ func TestCreate_GeneratesAUUIDWithoutTheAnnotation(t *testing.T) {
 }
 
 func TestCreate_RejectsAnInvalidArtifactID(t *testing.T) {
-	env := newTestEnv(t, false, nil)
+	env := newTestEnv(t, nil)
 	annotated := strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
 		`"metadata": {"name": "research-team-monthly", "annotations": {"gateway.api-platform.wso2.com/artifact-id": "not-a-uuid"}}`, 1)
 
@@ -855,7 +854,7 @@ func TestCreate_RejectsAnInvalidArtifactID(t *testing.T) {
 }
 
 func TestCreate_ArtifactIDOfAnotherArtifactConflictsOnTheID(t *testing.T) {
-	svc, db := newTestService(t, false)
+	svc, db := newTestService(t)
 	seedLLMProvider(t, db, "other-provider")
 	stored, err := db.GetConfigByKindAndHandle(models.KindLlmProvider, "other-provider")
 	require.NoError(t, err)
@@ -871,56 +870,21 @@ func TestCreate_ArtifactIDOfAnotherArtifactConflictsOnTheID(t *testing.T) {
 	assert.NotContains(t, err.Error(), "a budget named")
 }
 
-// fakePusher records the budgets pushed and the deletions.
-type fakePusher struct{ pushed, deleted []string }
-
-func (p *fakePusher) PushResource(cfg *models.StoredConfig) {
-	p.pushed = append(p.pushed, cfg.Handle+"/"+cfg.UUID)
-}
-
-func (p *fakePusher) PushResourceDeletion(cfg *models.StoredConfig) {
-	p.deleted = append(p.deleted, cfg.Handle+"/"+cfg.UUID)
-}
-
-func TestResourcePush_CreateAndUpdatePushTheBudgetAndDeletePushesADeletion(t *testing.T) {
-	svc, _ := newTestService(t, true)
-	pusher := &fakePusher{}
-	svc.SetResourcePusher(pusher, true)
+// A budget made on a gateway stays there: it is never marked for control-plane sync.
+func TestGatewayBudget_IsNeverMarkedForControlPlaneSync(t *testing.T) {
+	svc, db := newTestService(t)
 
 	created, err := svc.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
-	assert.Equal(t, models.CPSyncStatusPending, created.CPSyncStatus)
-	body := strings.Replace(validBudget, `"amount": "500.00"`, `"amount": "750.00"`, 1)
-	_, err = svc.Update(UpdateParams{Name: "research-team-monthly", Body: []byte(body)})
-	require.NoError(t, err)
-	require.NoError(t, svc.Delete("research-team-monthly", "", nil))
-
-	want := "research-team-monthly/" + created.UUID
-	assert.Equal(t, []string{want, want}, pusher.pushed)
-	assert.Equal(t, []string{want}, pusher.deleted)
-}
-
-func TestResourcePush_NothingPushedWithDeploymentSyncOff(t *testing.T) {
-	svc, _ := newTestService(t, false)
-	pusher := &fakePusher{}
-	svc.SetResourcePusher(pusher, false)
-
-	created, err := svc.Create(CreateParams{Body: []byte(validBudget)})
-	require.NoError(t, err)
-	require.NoError(t, svc.Delete("research-team-monthly", "", nil))
-	assert.Empty(t, pusher.pushed)
-	assert.Empty(t, pusher.deleted)
 	assert.Empty(t, created.CPSyncStatus)
-}
+	updated, err := svc.Update(UpdateParams{Name: "research-team-monthly",
+		Body: []byte(strings.Replace(validBudget, `"amount": "500.00"`, `"amount": "750.00"`, 1))})
+	require.NoError(t, err)
+	assert.Empty(t, updated.CPSyncStatus)
 
-func TestResourcePush_FailedValidationPushesNothing(t *testing.T) {
-	svc, _ := newTestService(t, true)
-	pusher := &fakePusher{}
-	svc.SetResourcePusher(pusher, true)
-
-	_, err := svc.Create(CreateParams{Body: []byte(`{"kind": "Budget"}`)})
-	require.Error(t, err)
-	assert.Empty(t, pusher.pushed)
+	stored, err := db.GetConfig(created.UUID)
+	require.NoError(t, err)
+	assert.Empty(t, stored.CPSyncStatus)
 }
 
 // controlPlaneBudget is validBudget as the control plane sends it.
@@ -932,9 +896,7 @@ func controlPlaneBudget(t *testing.T, id string, updatedAt time.Time, amount str
 }
 
 func TestApplyControlPlaneBudget_CreatesUpdatesAndIgnoresOlder(t *testing.T) {
-	svc, db := newTestService(t, true)
-	pusher := &fakePusher{}
-	svc.SetResourcePusher(pusher, true)
+	svc, db := newTestService(t)
 	id := "0193f1c2-0000-7000-8000-0000000000b1"
 	t0 := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 
@@ -945,7 +907,7 @@ func TestApplyControlPlaneBudget_CreatesUpdatesAndIgnoresOlder(t *testing.T) {
 	assert.Equal(t, "cp-research-monthly", stored.Handle)
 	require.NotNil(t, stored.DeployedAt)
 	assert.True(t, stored.DeployedAt.Equal(t0), "the control plane's change time")
-	assert.Empty(t, stored.CPSyncStatus, "control-plane budgets are not pushed back")
+	assert.Empty(t, stored.CPSyncStatus, "nothing is marked for control-plane sync")
 
 	require.NoError(t, svc.ApplyControlPlaneBudget(controlPlaneBudget(t, id, t0.Add(time.Minute), "750.00"), "c2", nil))
 	stored, err = db.GetConfig(id)
@@ -957,14 +919,13 @@ func TestApplyControlPlaneBudget_CreatesUpdatesAndIgnoresOlder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "750.00", stored.Configuration.(api.BudgetRequest).Spec.Limit.Amount, "an older copy is ignored")
 
-	assert.Empty(t, pusher.pushed, "never pushed to the control plane")
 	ids, err := svc.ControlPlaneBudgetIDs()
 	require.NoError(t, err)
 	assert.Equal(t, []string{id}, ids)
 }
 
 func TestApplyControlPlaneBudget_LeavesTheGatewaysOwnBudgetsAlone(t *testing.T) {
-	svc, db := newTestService(t, false)
+	svc, db := newTestService(t)
 	own, err := svc.Create(CreateParams{Body: []byte(strings.Replace(validBudget, `"research-team-monthly"`, `"cp-research-monthly"`, 1))})
 	require.NoError(t, err)
 
@@ -983,7 +944,7 @@ func TestApplyControlPlaneBudget_LeavesTheGatewaysOwnBudgetsAlone(t *testing.T) 
 }
 
 func TestDeleteControlPlaneBudget(t *testing.T) {
-	svc, db := newTestService(t, false)
+	svc, db := newTestService(t)
 	id := "0193f1c2-0000-7000-8000-0000000000b3"
 	require.NoError(t, svc.ApplyControlPlaneBudget(controlPlaneBudget(t, id, time.Now(), "500.00"), "c", nil))
 	require.NoError(t, svc.DeleteControlPlaneBudget(id, "c", nil))
@@ -993,7 +954,7 @@ func TestDeleteControlPlaneBudget(t *testing.T) {
 }
 
 func TestApplyControlPlaneBudget_RefusesAnInvalidBudget(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	err := svc.ApplyControlPlaneBudget(utils.ControlPlaneBudget{
 		BudgetID: "0193f1c2-0000-7000-8000-0000000000b4", UpdatedAt: time.Now(), Budget: json.RawMessage(`{"kind":"Budget"}`),
 	}, "c", nil)
@@ -1012,7 +973,7 @@ var costlyExpression = func() string {
 // budget made again under its name continues it.
 func TestDelete_KeepsSpendForABudgetMadeAgain(t *testing.T) {
 	ctx := context.Background()
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	now := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	store := counterstore.NewRedisWithBackend(storetest.New(), "{apip}:", time.Hour)
@@ -1056,14 +1017,14 @@ func named(name string) string {
 
 func TestCreate_ChecksTheBudgetKey(t *testing.T) {
 	for _, key := range []string{"", "a b", "a:b", "a/b", strings.Repeat("a", 65)} {
-		svc, _ := newTestService(t, false)
+		svc, _ := newTestService(t)
 		_, err := svc.Create(CreateParams{Body: []byte(withBudgetKey("research-team-monthly", key))})
 		var invalid *ValidationError
 		require.True(t, errors.As(err, &invalid), "key %q: got %v", key, err)
 		assert.Equal(t, []config.ValidationError{{Field: budgetKeyField, Message: "Budget key is invalid"}}, invalid.Errors, "key %q", key)
 	}
 	for _, key := range []string{"research-2027", "A.b_c-9", strings.Repeat("a", 64)} {
-		svc, _ := newTestService(t, false)
+		svc, _ := newTestService(t)
 		_, err := svc.Create(CreateParams{Body: []byte(withBudgetKey("research-team-monthly", key))})
 		assert.NoError(t, err, "key %q", key)
 	}
@@ -1081,13 +1042,13 @@ func TestUpdate_TheBudgetKeyIsFixed(t *testing.T) {
 		assert.Equal(t, []config.ValidationError{{Field: budgetKeyField, Message: MsgChange}}, invalid.Errors)
 	}
 
-	keyed, _ := newTestService(t, false)
+	keyed, _ := newTestService(t)
 	_, err := keyed.Create(CreateParams{Body: []byte(withBudgetKey("research-team-monthly", "research-2027"))})
 	require.NoError(t, err)
 	refused(update(keyed, withBudgetKey("research-team-monthly", "research-2028")))
 	refused(update(keyed, validBudget)) // dropping it would count under the name
 
-	plain, _ := newTestService(t, false)
+	plain, _ := newTestService(t)
 	_, err = plain.Create(CreateParams{Body: []byte(validBudget)})
 	require.NoError(t, err)
 	refused(update(plain, withBudgetKey("research-team-monthly", "research-2027")))
@@ -1096,7 +1057,7 @@ func TestUpdate_TheBudgetKeyIsFixed(t *testing.T) {
 }
 
 func TestCreate_NoTwoBudgetsCountUnderOneKey(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	_, err := svc.Create(CreateParams{Body: []byte(withBudgetKey("research-team-monthly", "shared"))})
 	require.NoError(t, err)
 	_, err = svc.Create(CreateParams{Body: []byte(named("plain"))})
@@ -1128,7 +1089,7 @@ func TestCreate_NoTwoBudgetsCountUnderOneKey(t *testing.T) {
 
 func TestUsage_ReadsTheSpendUnderTheBudgetKey(t *testing.T) {
 	ctx := context.Background()
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	now := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	store := counterstore.NewRedisWithBackend(storetest.New(), "{apip}:", time.Hour)
@@ -1166,9 +1127,8 @@ func (r *recordingResender) Resend(name string) {
 // A budget that is made, here or by the control plane, may count under a key that already
 // holds spend, so its usage is sent again; a change or delete sends nothing again.
 func TestCreate_SendsTheUsageOfItsKeyAgain(t *testing.T) {
-	env := newTestEnv(t, true, nil)
+	env := newTestEnv(t, nil)
 	svc := env.svc
-	svc.SetResourcePusher(&fakePusher{}, true)
 	resender := &recordingResender{published: func(name string) bool {
 		_, ok := env.resources.GetResourcesByType(utils.LazyResourceTypeBudget)[name]
 		return ok
@@ -1190,7 +1150,7 @@ func TestCreate_SendsTheUsageOfItsKeyAgain(t *testing.T) {
 }
 
 func TestCreate_ReadsTheBodyAsItsContentTypeSays(t *testing.T) {
-	svc, _ := newTestService(t, false)
+	svc, _ := newTestService(t)
 	yamlBody := "apiVersion: gateway.api-platform.choreolabs.com/v1\nkind: Budget\nmetadata: [\n"
 
 	_, err := svc.Create(CreateParams{Body: []byte(yamlBody), ContentType: "application/json"})
@@ -1202,7 +1162,7 @@ func TestCreate_ReadsTheBodyAsItsContentTypeSays(t *testing.T) {
 }
 
 func TestBudgetShapes_AcceptsSeveralFiltersOfOneType(t *testing.T) {
-	svc, db := newTestService(t, false)
+	svc, db := newTestService(t)
 	seedLLMProvider(t, db, "anthropic")
 	body, err := json.Marshal(map[string]any{
 		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",

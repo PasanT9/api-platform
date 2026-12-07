@@ -286,7 +286,7 @@ func TestDecodeFailure_NamesTheFieldAndNeverThePayload(t *testing.T) {
 	})
 }
 
-// The two answers the controller reads from the control plane keep the same rule.
+// The budget list the controller reads from the control plane keeps the same rule.
 func TestControlPlaneAnswers_NeverQuoteWhatTheServerChose(t *testing.T) {
 	svcFor := func(base string) *APIUtilsService {
 		return NewAPIUtilsService(PlatformAPIConfig{BaseURL: base, Token: "test-token"}, testHTTPClient(),
@@ -295,11 +295,6 @@ func TestControlPlaneAnswers_NeverQuoteWhatTheServerChose(t *testing.T) {
 	for name, base := range misbehavingServers(t) {
 		t.Run("budgets, "+name, func(t *testing.T) {
 			_, err := svcFor(base).FetchBudgets()
-			require.Error(t, err)
-			assert.NotContains(t, err.Error(), serverText)
-		})
-		t.Run("resources, "+name, func(t *testing.T) {
-			_, err := svcFor(base).PushGatewayResources("gw-1", GatewayResourcesRequest{})
 			require.Error(t, err)
 			assert.NotContains(t, err.Error(), serverText)
 		})
@@ -320,10 +315,5 @@ func TestControlPlaneAnswers_NeverQuoteWhatTheServerChose(t *testing.T) {
 		_, err := svcFor(answer(`[{"budgetId": ` + serverText + `}]`)).FetchBudgets()
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "invalid character")
-	})
-	t.Run("a resources answer with a wrong type", func(t *testing.T) {
-		_, err := svcFor(answer(`{"total": 424242.5}`)).PushGatewayResources("gw-1", GatewayResourcesRequest{})
-		require.Error(t, err)
-		assert.NotContains(t, err.Error(), "424242")
 	})
 }

@@ -73,7 +73,7 @@ func newBudgetTestServer(t *testing.T) *APIServer {
 	return &APIServer{
 		db: db, logger: logger, store: storage.NewConfigStore(),
 		budgetPublisher: publisher, budgetsEnabled: true,
-		budgetService: budget.NewService(db, publisher, &mockEventHub{}, "test-gateway", logger, false),
+		budgetService: budget.NewService(db, publisher, &mockEventHub{}, "test-gateway", logger),
 	}
 }
 
@@ -252,7 +252,7 @@ func TestNoBudgetIsReadFromTheDatabaseWhenBudgetsAreOff(t *testing.T) {
 	publisher := utils.NewBudgetPublisher(spy, newTestLazyResourceManager())
 	server.db = spy
 	server.budgetPublisher = publisher
-	server.budgetService = budget.NewService(spy, publisher, &mockEventHub{}, "test-gateway", server.logger, false)
+	server.budgetService = budget.NewService(spy, publisher, &mockEventHub{}, "test-gateway", server.logger)
 	callEverything := func() {
 		server.ListBudgets(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/budgets", nil))
 		postBudget(server, testBudgetBody)

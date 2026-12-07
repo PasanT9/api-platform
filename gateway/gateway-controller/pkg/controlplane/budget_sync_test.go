@@ -33,6 +33,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/utils"
 )
 
@@ -331,4 +333,27 @@ func TestSyncBudgets_QueuedSyncDoesNotFetchAfterStop(t *testing.T) {
 	<-queued
 
 	assert.Zero(t, fetches.Load())
+}
+
+// A budget is a row in the artifacts table but not an artifact: the upward artifact push lists
+// every gateway-made row and must leave budgets out.
+func TestPushGatewayArtifacts_LeavesBudgetsOut(t *testing.T) {
+	client := createTestClient(t)
+	budget := api.BudgetRequest{
+		ApiVersion: api.BudgetRequestApiVersionGatewayApiPlatformChoreolabsComv1, Kind: api.BudgetRequestKindBudget,
+		Metadata: api.BudgetMetadata{Name: "team-a"},
+	}
+	now := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
+	require.NoError(t, client.db.SaveConfig(&models.StoredConfig{
+		UUID: "budget-a", Kind: models.KindBudget, Handle: "team-a", DisplayName: "team-a", Version: "v1",
+		Configuration: budget, SourceConfiguration: budget, DesiredState: models.StateDeployed,
+		Origin: models.OriginGatewayAPI, CreatedAt: now, UpdatedAt: now,
+	}))
+	client.apiUtilsService.SetBaseURL("http://127.0.0.1:1") // any request would fail and mark the row
+
+	client.pushGatewayArtifacts()
+
+	stored, err := client.db.GetConfig("budget-a")
+	require.NoError(t, err)
+	assert.Empty(t, stored.CPSyncStatus, "nothing was sent for the budget")
 }

@@ -24,7 +24,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -845,7 +844,7 @@ func TestImportArtifactRequest_JSON(t *testing.T) {
 	assert.Contains(t, string(data), `"name":"weather-api"`)
 }
 
-// What the control plane answers to a fetch or a push is its own text: the errors made from it, which
+// What the control plane answers to a fetch is its own text: the errors made from it, which
 // reach the logs, name the status and not the answer.
 func TestControlPlaneAnswersAreNotRepeatedInErrors(t *testing.T) {
 	const answer = "text-the-control-plane-sent-back"
@@ -861,12 +860,4 @@ func TestControlPlaneAnswersAreNotRepeatedInErrors(t *testing.T) {
 	assert.NotContains(t, err.Error(), answer)
 	assert.Contains(t, err.Error(), "500")
 
-	_, err = svc.PushGatewayResources("gw-1", GatewayResourcesRequest{})
-	assert.Error(t, err)
-	assert.NotContains(t, err.Error(), answer)
-	assert.Contains(t, err.Error(), "500")
-	var statusErr *ControlPlaneStatusError
-	if assert.True(t, errors.As(err, &statusErr)) {
-		assert.Equal(t, http.StatusInternalServerError, statusErr.StatusCode)
-	}
 }

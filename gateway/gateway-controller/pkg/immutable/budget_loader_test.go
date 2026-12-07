@@ -51,7 +51,7 @@ func TestLoadArtifacts_AppliesBudget(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := storage.NewLazyResourceStore(logger)
 	resources := lazyresourcexds.NewLazyResourceStateManager(store, lazyresourcexds.NewLazyResourceSnapshotManager(store, logger), logger)
-	gw.SetBudgetService(budget.NewService(db, utils.NewBudgetPublisher(db, resources), discardEventHub{}, "test-gateway", logger, false))
+	gw.SetBudgetService(budget.NewService(db, utils.NewBudgetPublisher(db, resources), discardEventHub{}, "test-gateway", logger))
 
 	require.NoError(t, gw.LoadArtifacts(logger))
 
@@ -92,7 +92,7 @@ spec:
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := storage.NewLazyResourceStore(logger)
 	resources := lazyresourcexds.NewLazyResourceStateManager(store, lazyresourcexds.NewLazyResourceSnapshotManager(store, logger), logger)
-	gw.SetBudgetService(budget.NewService(db, utils.NewBudgetPublisher(db, resources), discardEventHub{}, "test-gateway", logger, false))
+	gw.SetBudgetService(budget.NewService(db, utils.NewBudgetPublisher(db, resources), discardEventHub{}, "test-gateway", logger))
 
 	err := gw.LoadArtifacts(logger)
 	require.Error(t, err)
