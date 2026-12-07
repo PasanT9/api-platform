@@ -36,6 +36,7 @@ import (
 	"github.com/wso2/api-platform/gateway/common/counterstore"
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/counters"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 	policybuilder "github.com/wso2/api-platform/gateway/gateway-controller/pkg/policy"
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
@@ -1023,16 +1024,14 @@ func TestNoCounterStoreWhenBudgetsAndCostTrackingAreOff(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Counters.Retention = time.Hour
 
-	store, costStore, inRedis, memory := newCounterStore(cfg, log)
+	store, costStore, inRedis := newCounterStore(cfg, log)
 	assert.Nil(t, store)
 	assert.Nil(t, costStore)
 	assert.Nil(t, inRedis)
-	assert.Nil(t, memory)
 
 	cfg.AICostManagement.Budgets.Enabled = true
-	store, _, _, memory = newCounterStore(cfg, log)
-	require.NotNil(t, store)
-	assert.NotNil(t, memory)
+	store, _, _ = newCounterStore(cfg, log)
+	assert.IsType(t, &counters.Memory{}, store)
 	_ = store.Close()
 }
 
@@ -1093,13 +1092,12 @@ func TestCounterStoreFollowsTheTwoSwitches(t *testing.T) {
 					cfg.Counters.Redis.Retry = counterstore.RetryConfig{InitialDuration: time.Minute, ProgressionFactor: 1, MaxDuration: time.Minute}
 				}
 
-				store, costStore, inRedis, memory := newCounterStore(cfg, log)
+				store, costStore, inRedis := newCounterStore(cfg, log)
 				if store != nil {
 					t.Cleanup(func() { _ = store.Close() })
 				}
 				assert.Equal(t, anyOn, store != nil, "a store when either switch is on")
 				assert.Equal(t, c.tracking, costStore != nil, "AI cost counters only with cost tracking")
-				assert.Equal(t, anyOn && !withRedis, memory != nil, "memory when there is no Redis")
 				assert.Equal(t, anyOn && withRedis, inRedis != nil, "Redis when it is set up")
 
 				if !withRedis {

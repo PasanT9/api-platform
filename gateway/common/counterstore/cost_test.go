@@ -20,8 +20,11 @@ package counterstore_test
 
 import (
 	"context"
+	"github.com/wso2/api-platform/gateway/common/counterstore/storetest"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/wso2/api-platform/gateway/common/counterproto"
 	"github.com/wso2/api-platform/gateway/common/counterstore"
@@ -57,11 +60,10 @@ func TestChangedCostIsTakenAsRunningTotals(t *testing.T) {
 				counterproto.Add{Key: unavailable, Delta: 1}, counterproto.Add{Key: spend, Delta: 9})
 
 			first := take(r.store)
-			if len(first) != 1 || first[0].Source == "" {
+			if len(first) != 1 {
 				t.Fatalf("taken %+v", first)
 			}
-			source := first[0].Source
-			want := counterstore.Cost{ID: who, Window: november.Unix(), Source: source, USD: 1.5, MissingPrice: 2, UsageUnavailable: 1}
+			want := counterstore.Cost{ID: who, Window: november.Unix(), USD: 1.5, MissingPrice: 2, UsageUnavailable: 1}
 			if first[0] != want {
 				t.Fatalf("taken %+v, want %+v", first[0], want)
 			}
@@ -95,8 +97,8 @@ func TestChangedCostIsTakenAsRunningTotals(t *testing.T) {
 			r.lose()
 			add("3", counterproto.Add{Key: cost, Delta: 0.5})
 			got := take(r.store)
-			if len(got) != 1 || got[0].USD != 0.5 || got[0].Source == "" || got[0].Source == source {
-				t.Fatalf("after the data was lost: %+v, was source %s", got, source)
+			if len(got) != 1 || got[0].USD != 0.5 {
+				t.Fatalf("after the data was lost: %+v", got)
 			}
 		})
 	}
@@ -132,5 +134,24 @@ func TestOneHashPerUsageAndPerCostCombination(t *testing.T) {
 				t.Fatalf("totals %+v", totals)
 			}
 		})
+	}
+}
+
+// A counter's hash holds its counters and nothing else.
+func TestHashesHoldOnlyTheirCounters(t *testing.T) {
+	ctx := context.Background()
+	mock := storetest.New()
+	store := counterstore.NewRedisWithBackend(mock, "{apip}:", time.Hour)
+	spent := counterproto.KeyFor("budget", "team:all", november)
+	cost := counterproto.KeyFor("cost", "llmProvider=openai", november)
+	if _, err := store.Sync(ctx, "engine", "1", []counterproto.Add{{Key: spent, Delta: 1}, {Key: cost, Delta: 2}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := mock.HGetAll(ctx, []string{store.Key(spent), store.Key(cost)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []map[string]string{{"spent": "1"}, {"cost": "2"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("hashes %v, want %v", got, want)
 	}
 }

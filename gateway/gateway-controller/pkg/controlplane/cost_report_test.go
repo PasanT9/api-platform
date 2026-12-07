@@ -52,7 +52,7 @@ type stubReceipt struct {
 	body string
 }
 
-type stubRowKey struct{ source, month, costKey string }
+type stubRowKey struct{ month, costKey string }
 
 type stubTotal struct {
 	micros  int64
@@ -60,7 +60,7 @@ type stubTotal struct {
 }
 
 // stubCP keeps cost the way the control plane must: the higher total of each (source,
-// month, cost key), added up over the sources.
+// month, cost key).
 type stubCP struct {
 	srv *httptest.Server
 
@@ -107,7 +107,7 @@ func (cp *stubCP) handle(m CostReportMessage, body string) {
 		return
 	}
 	for _, row := range m.Payload.Rows {
-		k := stubRowKey{row.Source, row.Month, row.CostKey}
+		k := stubRowKey{row.Month, row.CostKey}
 		t := cp.totals[k]
 		t.micros = max(t.micros, parseMicros(row.Cost))
 		t.missing = max(t.missing, row.MissingPriceRequests)
@@ -115,23 +115,21 @@ func (cp *stubCP) handle(m CostReportMessage, body string) {
 	}
 }
 
-// sum adds up every source's total of the cost a test calls id.
-func (cp *stubCP) sum(id string) (sum stubTotal, sources int) {
+// sum is the total of the cost a test calls id.
+func (cp *stubCP) sum(id string) (sum stubTotal) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	for k, t := range cp.totals {
 		if k.costKey == costKeyOf(id) {
 			sum.micros += t.micros
 			sum.missing += t.missing
-			sources++
 		}
 	}
-	return sum, sources
+	return sum
 }
 
 func (cp *stubCP) total(id string) int64 {
-	sum, _ := cp.sum(id)
-	return sum.micros
+	return cp.sum(id).micros
 }
 
 func (cp *stubCP) receipts() []stubReceipt {
@@ -303,9 +301,7 @@ func TestCostReport_SendsRunningTotalsWhenTheyChange(t *testing.T) {
 
 	addCost(t, rig.store, "k1", 250_000, 1)
 	eventually(t, func() bool { return cp.total("k1") == 1_750_000 })
-	sum, sources := cp.sum("k1")
-	assert.Equal(t, stubTotal{micros: 1_750_000, missing: 3}, sum)
-	assert.Equal(t, 1, sources)
+	assert.Equal(t, stubTotal{micros: 1_750_000, missing: 3}, cp.sum("k1"))
 	assert.Equal(t, "1.75", cp.receipts()[1].rows[0].Cost, "the total, not the increment")
 }
 
@@ -323,7 +319,7 @@ func TestCostReport_EveryTotalIsSentAgainOnReconnect(t *testing.T) {
 		rig.link.drop()
 		rig.link.connect(t)
 		eventually(t, func() bool { return len(cp.receipts()) == n })
-		sum, _ := cp.sum("k1")
+		sum := cp.sum("k1")
 		assert.Equal(t, stubTotal{micros: 1_000_000, missing: 1}, sum, "message %d", n)
 	}
 }
@@ -407,17 +403,6 @@ func TestCostReport_FailedSendsAreRetriedAfterAWait(t *testing.T) {
 
 	fail.Store(false)
 	eventually(t, func() bool { return store.Waiting() == 0 })
-}
-
-// Two controllers count under their own sources, so the control plane adds them up.
-func TestCostReport_TwoControllersAreAddedUp(t *testing.T) {
-	cp := newStubCP(t)
-	a, b := newCostRig(t, cp, true), newCostRig(t, cp, true)
-	addCost(t, a.store, "k1", 1_000_000, 0)
-	addCost(t, b.store, "k1", 2_000_000, 0)
-	eventually(t, func() bool { return cp.total("k1") == 3_000_000 })
-	_, sources := cp.sum("k1")
-	assert.Equal(t, 2, sources)
 }
 
 // ---- shutdown ----
@@ -526,10 +511,10 @@ func TestCostReport_WireShape(t *testing.T) {
 	payload := raw["payload"].(map[string]any)
 	assert.Len(t, payload, 1, "rows only: nothing is numbered")
 	row := payload["rows"].([]any)[0].(map[string]any)
-	for _, field := range []string{"source", "month", "costKey", "project", "agent", "apiKey", "user", "llmProvider", "model", "environment", "cost", "missingPriceRequests", "usageUnavailableRequests"} {
+	for _, field := range []string{"month", "costKey", "project", "agent", "apiKey", "user", "llmProvider", "model", "environment", "cost", "missingPriceRequests", "usageUnavailableRequests"} {
 		assert.Contains(t, row, field, "every field is present, empty when unknown")
 	}
-	assert.Len(t, row["source"], 36)
+	assert.NotContains(t, row, "source")
 	assert.Equal(t, "2026-11-01", row["month"])
 	assert.Equal(t, "1.5", row["cost"])
 	assert.Equal(t, float64(2), row["missingPriceRequests"])

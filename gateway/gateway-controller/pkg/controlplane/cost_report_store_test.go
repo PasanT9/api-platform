@@ -99,9 +99,7 @@ func TestStoredCost_IsSentAsTotalsAndStaysInRedis(t *testing.T) {
 
 	shared.engineAdds(t, "k1", 250_000, 0)
 	eventually(t, func() bool { return cp.total("k1") == 1_750_000 })
-	sum, sources := cp.sum("k1")
-	assert.Equal(t, stubTotal{micros: 1_750_000, missing: 2}, sum)
-	assert.Equal(t, 1, sources)
+	assert.Equal(t, stubTotal{micros: 1_750_000, missing: 2}, cp.sum("k1"))
 }
 
 // A message the control plane loses is made up on the next connect, by any controller.
@@ -117,8 +115,6 @@ func TestStoredCost_ARestartedControllerSendsEveryTotalAgain(t *testing.T) {
 	shared.controller(t, cp)
 
 	eventually(t, func() bool { return cp.total("k1") == 1_000_000 })
-	_, sources := cp.sum("k1")
-	assert.Equal(t, 1, sources, "the source is Redis's, not the controller's")
 }
 
 func TestStoredCost_TwoControllersSendOneTotal(t *testing.T) {
@@ -135,8 +131,6 @@ func TestStoredCost_TwoControllersSendOneTotal(t *testing.T) {
 	stopSecond()
 	shared.engineAdds(t, "k1", 5, 0)
 	eventually(t, func() bool { return cp.total("k1") == want+5 })
-	_, sources := cp.sum("k1")
-	assert.Equal(t, 1, sources)
 }
 
 // A controller without a control-plane connection leaves the totals listed, so it holds
@@ -152,22 +146,6 @@ func TestStoredCost_ADisconnectedControllerBlocksNothing(t *testing.T) {
 	shared.controller(t, cp)
 
 	eventually(t, func() bool { return cp.total("k1") == 1_000_000 })
-}
-
-// Redis that lost its data starts a new total under a new source, which the control plane
-// adds to what it has.
-func TestStoredCost_RedisThatLostItsDataStartsANewSource(t *testing.T) {
-	cp, shared := newStubCP(t), newSharedCost()
-	shared.engineAdds(t, "k1", 1_000_000, 0)
-	shared.controller(t, cp)
-	eventually(t, func() bool { return cp.total("k1") == 1_000_000 })
-
-	shared.redis.Flush()
-	shared.engineAdds(t, "k1", 250_000, 0)
-
-	eventually(t, func() bool { return cp.total("k1") == 1_250_000 })
-	_, sources := cp.sum("k1")
-	assert.Equal(t, 2, sources)
 }
 
 func TestStoredCost_WhatCannotBeReadIsSentOnceRedisIsBack(t *testing.T) {

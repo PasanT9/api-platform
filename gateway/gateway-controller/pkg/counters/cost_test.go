@@ -63,7 +63,6 @@ func TestCostStoreHoldsRunningTotals(t *testing.T) {
 	assert.Equal(t, "support-agent", first[0].Agent)
 	assert.Equal(t, "openai", first[0].LLMProvider)
 	assert.Empty(t, first[0].Project, "unknown dimensions are empty")
-	assert.Len(t, first[0].Source, 36)
 	assert.Equal(t, first, s.Changed(), "not marked sent: returned again")
 
 	s.Sent(first)
@@ -73,7 +72,6 @@ func TestCostStoreHoldsRunningTotals(t *testing.T) {
 	second := s.Changed()
 	require.Len(t, second, 1)
 	assert.Equal(t, int64(2_500_000), second[0].Micros, "the total, not the increment")
-	assert.Equal(t, first[0].Source, second[0].Source)
 
 	s.Sent(second)
 	s.ResendAll()
@@ -90,17 +88,6 @@ func TestCostStoreKeepsATotalThatGrewWhileItWasSent(t *testing.T) {
 	rows := s.Changed()
 	require.Len(t, rows, 1)
 	assert.Equal(t, int64(2_000_000), rows[0].Micros)
-}
-
-// Two controller processes never share a source, so the control plane adds their totals up.
-func TestCostStoreSourcesDiffer(t *testing.T) {
-	sources := map[string]bool{}
-	for range 2 {
-		s := NewCostStore(quiet)
-		_, _ = s.Sync(context.Background(), "e", "r1", []counterproto.Add{{Key: costKey, Delta: 1}}, nil)
-		sources[s.Changed()[0].Source] = true
-	}
-	assert.Len(t, sources, 2)
 }
 
 // (l) An engine report sent again with the same report id is added once.
@@ -143,16 +130,15 @@ func TestCostStoreTotalOfTinyAdds(t *testing.T) {
 }
 
 func TestNewCostRow(t *testing.T) {
-	row, ok := NewCostRow(costID, november.Unix(), "src", 1.5000004, 2, 0)
+	row, ok := NewCostRow(costID, november.Unix(), 1.5000004, 2, 0)
 	require.True(t, ok)
 	assert.Equal(t, int64(1_500_000), row.Micros)
-	assert.Equal(t, "src", row.Source)
 	assert.Equal(t, costRowKey, row.CostKey)
 	for name, nothing := range map[string]struct {
 		id  string
 		usd float64
 	}{"counter names nothing": {"all", 1}, "not a counter ID": {"c-1", 1}, "below half a micro-dollar": {costID, 0.0000004}} {
-		_, ok := NewCostRow(nothing.id, november.Unix(), "src", nothing.usd, 0, 0)
+		_, ok := NewCostRow(nothing.id, november.Unix(), nothing.usd, 0, 0)
 		assert.False(t, ok, name)
 	}
 }

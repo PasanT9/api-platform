@@ -21,7 +21,6 @@ package counterstore_test
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"testing"
 
@@ -50,9 +49,6 @@ func TestChangedSpendIsTakenAndListedAgain(t *testing.T) {
 					t.Fatal(err)
 				}
 				slices.SortFunc(taken, func(a, b counterstore.Spend) int { return cmp.Compare(a.ID, b.ID) })
-				for i := range taken {
-					taken[i].Source = "" // this test is about what is listed, not where it was counted
-				}
 				return taken
 			}
 			all := []counterstore.Spend{
@@ -89,69 +85,6 @@ func TestChangedSpendIsTakenAndListedAgain(t *testing.T) {
 				if ttl := r.client.TTL(ctx, r.store.ChangedKey()).Val(); ttl <= 0 {
 					t.Fatalf("the changed list is kept for ever: %v", ttl)
 				}
-			}
-		})
-	}
-}
-
-// A budget counter gets a source when it is made, as a cost counter does, and keeps it; a
-// counter that Redis lost, or one made before counters had a source, is told apart or has none.
-func TestBudgetCounterHasASource(t *testing.T) {
-	for name, open := range targets(t) {
-		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-			r := open(t)
-			spent := counterproto.KeyFor("budget", "team:all", november)
-			unpriced := counterproto.KeyFor("budget-unpriced", "team:all", november)
-			other := counterproto.KeyFor("budget", "research:all", november)
-			old := counterproto.KeyFor("budget", "legacy:all", november)
-			r.seed(old, "7")
-			sync := func(id string, keys ...counterproto.Key) {
-				t.Helper()
-				adds := make([]counterproto.Add, len(keys))
-				for i, k := range keys {
-					adds[i] = counterproto.Add{Key: k, Delta: 1}
-				}
-				if _, err := r.store.Sync(ctx, "engine", id, adds, nil); err != nil {
-					t.Fatal(err)
-				}
-			}
-			sources := func() map[string]string {
-				t.Helper()
-				if err := r.store.ListAllSpend(ctx); err != nil {
-					t.Fatal(err)
-				}
-				taken, err := r.store.TakeChangedSpend(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				out := map[string]string{}
-				for _, s := range taken {
-					out[s.ID] = s.Source
-				}
-				return out
-			}
-
-			sync("1", spent, unpriced)
-			sync("2", other)
-			sync("3", old)
-			first := sources()
-			if first["team:all"] == "" || first["research:all"] == "" || first["team:all"] == first["research:all"] {
-				t.Fatalf("sources of counters made in different reports: %v", first)
-			}
-			if first["legacy:all"] != "" {
-				t.Fatalf("a counter made before sources has the source %q, want none", first["legacy:all"])
-			}
-
-			sync("4", spent, unpriced, old)
-			if again := sources(); !maps.Equal(again, first) {
-				t.Fatalf("sources changed with more spend: %v, was %v", again, first)
-			}
-
-			r.lose()
-			sync("5", spent)
-			if lost := sources(); lost["team:all"] == "" || lost["team:all"] == first["team:all"] {
-				t.Fatalf("a counter made again after Redis lost it has the source %q, was %q", lost["team:all"], first["team:all"])
 			}
 		})
 	}

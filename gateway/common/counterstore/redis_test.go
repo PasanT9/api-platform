@@ -47,8 +47,6 @@ type target struct {
 	// again is another controller's store on the same data; lose drops all the data.
 	again func() *counterstore.Redis
 	lose  func()
-	// seed writes a budget counter as it was made before counters had a source.
-	seed func(key counterproto.Key, spent string)
 	// client is set for a real Redis.
 	client *redis.Client
 }
@@ -65,9 +63,6 @@ func targets(t *testing.T) map[string]func(*testing.T) target {
 				forget:  func(m string) { _ = mock.SRem(context.Background(), store.ChangedKey(), m) },
 				again:   func() *counterstore.Redis { return counterstore.NewRedisWithBackend(mock, "{apip}:", time.Hour) },
 				lose:    mock.Flush,
-				seed: func(k counterproto.Key, spent string) {
-					mock.Put(store.Key(k), map[string]string{"spent": spent}, time.Hour)
-				},
 			}
 		},
 		"redis": func(t *testing.T) target {
@@ -102,10 +97,6 @@ func targets(t *testing.T) map[string]func(*testing.T) target {
 				forget:  func(m string) { client.SRem(ctx, store.ChangedKey(), m) },
 				again:   open,
 				lose:    lose,
-				seed: func(k counterproto.Key, spent string) {
-					client.HSet(ctx, store.Key(k), "spent", spent)
-					client.Expire(ctx, store.Key(k), time.Hour)
-				},
 			}
 		},
 	}
