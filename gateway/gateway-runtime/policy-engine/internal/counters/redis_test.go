@@ -21,6 +21,7 @@ package counters
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -206,4 +207,54 @@ func TestAnEngineThatCannotConnectToRedisCountsUntilItCan(t *testing.T) {
 		_, synced := s.Total(key("a"))
 		return err == nil && len(totals) == 1 && totals[0].Total == 0.5 && synced
 	}, 5*time.Second, 5*time.Millisecond, "added once Redis can be reached")
+}
+
+// An engine whose policies count nothing never connects to anything: not to Redis when
+// [counters.redis] is set up, and not to the gateway-controller when it is not. With
+// budgets and AI cost tracking off no policy counts, so the counters cost such a gateway no
+// connection. The first counter used starts the sync, which is the positive control: the
+// same engine then does connect.
+func TestAnEngineThatCountsNothingNeverConnects(t *testing.T) {
+	for _, withRedis := range []bool{false, true} {
+		t.Run(fmt.Sprintf("redis=%v", withRedis), func(t *testing.T) {
+			stub := &stubController{totals: map[counterproto.Key]float64{}, applied: map[string]bool{}}
+			dialer := startStub(t, stub)
+			_, store := newRedisDouble()
+			var controllerDials, redisConnects atomic.Int32
+			service := NewService("engine-1", 0)
+			syncer := &Syncer{
+				Service: service, ServerAddress: "passthrough:///bufnet", Credentials: insecureCredentials,
+				Interval: 5 * time.Millisecond, Timeout: time.Second, MaxBackoff: 20 * time.Millisecond,
+				Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+				dialer: func(ctx context.Context, addr string) (net.Conn, error) {
+					controllerDials.Add(1)
+					return dialer(ctx, addr)
+				},
+			}
+			if withRedis {
+				syncer.Redis = func(context.Context) (RedisStore, error) {
+					redisConnects.Add(1)
+					return store, nil
+				}
+				syncer.RedisRetry = counterstore.RetryConfig{InitialDuration: 10 * time.Millisecond, ProgressionFactor: 1, MaxDuration: 10 * time.Millisecond}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go syncer.Run(ctx)
+
+			time.Sleep(200 * time.Millisecond) // forty sync intervals with nothing counted
+			assert.Zero(t, controllerDials.Load(), "no connection to the controller")
+			assert.Zero(t, redisConnects.Load(), "no connection to Redis")
+			assert.Zero(t, stub.requests())
+
+			service.Add(key("a"), 1)
+			require.Eventually(t, func() bool { return controllerDials.Load()+redisConnects.Load() > 0 },
+				5*time.Second, 5*time.Millisecond, "the first counter used starts the sync")
+			if withRedis {
+				assert.Zero(t, controllerDials.Load(), "with Redis set up, only Redis is connected")
+			} else {
+				assert.Zero(t, redisConnects.Load())
+			}
+		})
+	}
 }

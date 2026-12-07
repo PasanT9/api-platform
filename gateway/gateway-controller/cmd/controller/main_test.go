@@ -20,16 +20,20 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wso2/api-platform/gateway/common/counterstore"
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
@@ -1030,4 +1034,85 @@ func TestNoCounterStoreWhenBudgetsAndCostTrackingAreOff(t *testing.T) {
 	require.NotNil(t, store)
 	assert.NotNil(t, memory)
 	_ = store.Close()
+}
+
+// redisSpy stands in for Redis: it counts the connections made to it and closes each at once.
+func redisSpy(t *testing.T) (address string, connections func() int32) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	var count atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			count.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln.Addr().String(), count.Load
+}
+
+// The counter store follows the two switches, ai_cost_management.budgets and
+// ai_cost_management.tracking, both off by default. With both off there is no store and,
+// even when [counters.redis] is set up, no connection to Redis. With either on there is a
+// store, in Redis when it is set up and in memory when it is not, and the AI cost counters
+// are kept apart only with cost tracking on. The Redis here counts the connections made to
+// it, and for the switches on it sees one, which shows the count can tell.
+func TestCounterStoreFollowsTheTwoSwitches(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cases := []struct {
+		name              string
+		budgets, tracking bool
+	}{
+		{"both off", false, false},
+		{"budgets only", true, false},
+		{"cost tracking only", false, true},
+		{"both on", true, true},
+	}
+	for _, c := range cases {
+		for _, withRedis := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, redis=%v", c.name, withRedis), func(t *testing.T) {
+				anyOn := c.budgets || c.tracking
+				cfg := &config.Config{}
+				cfg.Counters.Retention = time.Hour
+				cfg.AICostManagement.Budgets.Enabled = c.budgets
+				cfg.AICostManagement.Tracking.Enabled = c.tracking
+				var connections func() int32
+				if withRedis {
+					var address string
+					address, connections = redisSpy(t)
+					cfg.Counters.Redis = counterstore.DefaultConfig()
+					cfg.Counters.Redis.Enabled = true
+					cfg.Counters.Redis.Address = address
+					cfg.Counters.Redis.DialTimeout = 200 * time.Millisecond
+					// One attempt in the test: the next is a minute away.
+					cfg.Counters.Redis.Retry = counterstore.RetryConfig{InitialDuration: time.Minute, ProgressionFactor: 1, MaxDuration: time.Minute}
+				}
+
+				store, costStore, inRedis, memory := newCounterStore(cfg, log)
+				if store != nil {
+					t.Cleanup(func() { _ = store.Close() })
+				}
+				assert.Equal(t, anyOn, store != nil, "a store when either switch is on")
+				assert.Equal(t, c.tracking, costStore != nil, "AI cost counters only with cost tracking")
+				assert.Equal(t, anyOn && !withRedis, memory != nil, "memory when there is no Redis")
+				assert.Equal(t, anyOn && withRedis, inRedis != nil, "Redis when it is set up")
+
+				if !withRedis {
+					return
+				}
+				if anyOn {
+					require.Eventually(t, func() bool { return connections() > 0 },
+						5*time.Second, 10*time.Millisecond, "the store connects to Redis")
+				} else {
+					time.Sleep(300 * time.Millisecond)
+					assert.Zero(t, connections(), "no connection to Redis with both switches off")
+				}
+			})
+		}
+	}
 }

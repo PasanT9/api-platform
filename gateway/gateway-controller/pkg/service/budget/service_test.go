@@ -49,7 +49,7 @@ import (
 )
 
 const validBudget = `{
-  "apiVersion": "ai-control-plane.choreolabs.com/v1",
+  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": {"name": "research-team-monthly"},
   "spec": {
@@ -141,7 +141,7 @@ func seedLLMProvider(t *testing.T, db storage.Storage, name string) {
 
 func TestCreate_AcceptsYAML(t *testing.T) {
 	svc, _ := newTestService(t, false)
-	body := `apiVersion: ai-control-plane.choreolabs.com/v1
+	body := `apiVersion: gateway.api-platform.choreolabs.com/v1
 kind: Budget
 metadata:
   name: org-daily
@@ -323,7 +323,7 @@ func TestUpdate_RejectsFixedFieldChanges(t *testing.T) {
 // An omitted filters list and an empty one both mean all LLM usage, so switching between
 // them is not a change to the filters.
 func TestUpdate_OmittedAndEmptyFiltersAreTheSame(t *testing.T) {
-	const noFilters = `{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "org-wide"},
+	const noFilters = `{"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "org-wide"},
   "spec": {"limit": {"amount": "500.00", "period": "month", "action": "block"}%s}}`
 	for _, tc := range []struct{ name, created, updated string }{
 		{"stored without, updated with an empty list", "", `, "filters": []`},
@@ -562,7 +562,7 @@ func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 
 			name := fmt.Sprintf("shape-%02d", i)
 			request := map[string]any{
-				"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
+				"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
 				"metadata": map[string]any{"name": name}, "spec": shape.spec,
 			}
 			body, err := json.Marshal(request)
@@ -675,7 +675,7 @@ func TestBudgetShapes_RejectsUnsupported(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, db := newTestService(t, false)
 			body, err := json.Marshal(map[string]any{
-				"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
+				"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
 				"metadata": map[string]any{"name": "rejected"}, "spec": tc.spec,
 			})
 			require.NoError(t, err)
@@ -701,7 +701,7 @@ func TestBudgetShapes_KeepsLabelsAndChecksTheirKeys(t *testing.T) {
 	svc, _ := newTestService(t, false)
 	body := func(name string, labels []any) []byte {
 		b, err := json.Marshal(map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
+			"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
 			"metadata": map[string]any{"name": name, "labels": labels},
 			"spec":     map[string]any{"limit": limit("10", "day", "block")},
 		})
@@ -1191,7 +1191,7 @@ func TestCreate_SendsTheUsageOfItsKeyAgain(t *testing.T) {
 
 func TestCreate_ReadsTheBodyAsItsContentTypeSays(t *testing.T) {
 	svc, _ := newTestService(t, false)
-	yamlBody := "apiVersion: ai-control-plane.choreolabs.com/v1\nkind: Budget\nmetadata: [\n"
+	yamlBody := "apiVersion: gateway.api-platform.choreolabs.com/v1\nkind: Budget\nmetadata: [\n"
 
 	_, err := svc.Create(CreateParams{Body: []byte(yamlBody), ContentType: "application/json"})
 	var parseErr *ParseError
@@ -1205,7 +1205,7 @@ func TestBudgetShapes_AcceptsSeveralFiltersOfOneType(t *testing.T) {
 	svc, db := newTestService(t, false)
 	seedLLMProvider(t, db, "anthropic")
 	body, err := json.Marshal(map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
+		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
 		"metadata": map[string]any{"name": "two-projects"},
 		"spec": map[string]any{
 			"limit": limit("10", "day", "block"),

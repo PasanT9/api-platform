@@ -30,6 +30,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,13 +42,14 @@ import (
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/counters"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/metrics"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/service/budget"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/storage"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/utils"
 )
 
 const testBudgetBody = `{
-  "apiVersion": "ai-control-plane.choreolabs.com/v1",
+  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": {"name": "research-team-monthly"},
   "spec": {
@@ -80,7 +82,7 @@ func newBudgetTestServer(t *testing.T) *APIServer {
 func TestBudgetAPIAnswers404WhenBudgetsAreDisabled(t *testing.T) {
 	server := newBudgetTestServer(t)
 	server.budgetsEnabled = false
-	rec := postBudget(server, `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"x"},"spec":{"limit":{"amount":"1","period":"day","action":"allow"}}}`)
+	rec := postBudget(server, `{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":"x"},"spec":{"limit":{"amount":"1","period":"day","action":"allow"}}}`)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Contains(t, rec.Body.String(), budget.MsgNotEnabled)
 
@@ -229,6 +231,44 @@ func TestConfigDumpHasNoBudgetsWhenBudgetsAreOff(t *testing.T) {
 	assert.Nil(t, dump.Statistics.TotalBudgets)
 }
 
+// budgetReadSpy counts the reads of budgets from the database.
+type budgetReadSpy struct {
+	storage.Storage
+	reads atomic.Int32
+}
+
+func (s *budgetReadSpy) GetAllConfigsByKind(kind string) ([]*models.StoredConfig, error) {
+	if kind == string(models.KindBudget) {
+		s.reads.Add(1)
+	}
+	return s.Storage.GetAllConfigsByKind(kind)
+}
+
+// With budgets off nothing reads a budget from the database: not the list, the create, nor the
+// config dump. The same calls with budgets on do, which is the positive control.
+func TestNoBudgetIsReadFromTheDatabaseWhenBudgetsAreOff(t *testing.T) {
+	server := newBudgetTestServer(t)
+	spy := &budgetReadSpy{Storage: server.db}
+	publisher := utils.NewBudgetPublisher(spy, newTestLazyResourceManager())
+	server.db = spy
+	server.budgetPublisher = publisher
+	server.budgetService = budget.NewService(spy, publisher, &mockEventHub{}, "test-gateway", server.logger, false)
+	callEverything := func() {
+		server.ListBudgets(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/budgets", nil))
+		postBudget(server, testBudgetBody)
+		_, err := server.BuildConfigDumpResponse(server.logger)
+		require.NoError(t, err)
+	}
+
+	server.budgetsEnabled = false
+	callEverything()
+	assert.Zero(t, spy.reads.Load(), "budgets off: no budget is read")
+
+	server.budgetsEnabled = true
+	callEverything()
+	assert.Positive(t, spy.reads.Load(), "budgets on: the same calls read them")
+}
+
 // fakeReported records the budgets whose usage the reporter is told to send again.
 type fakeReported struct {
 	mu     sync.Mutex
@@ -335,7 +375,7 @@ func TestBudgetSpendIsShownAndKeptOnDelete(t *testing.T) {
 func TestCreateBudget_IgnoresControlPlaneOnlyFields(t *testing.T) {
 	server := newBudgetTestServer(t)
 	jsonBody := `{
-  "apiVersion": "ai-control-plane.choreolabs.com/v1",
+  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": {"name": "cp-fields-json"},
   "spec": {
@@ -345,7 +385,7 @@ func TestCreateBudget_IgnoresControlPlaneOnlyFields(t *testing.T) {
     "warnings": {"thresholds": [80, 250], "channels": ["finance-webhook", ""]}
   }
 }`
-	yamlBody := `apiVersion: ai-control-plane.choreolabs.com/v1
+	yamlBody := `apiVersion: gateway.api-platform.choreolabs.com/v1
 kind: Budget
 metadata:
   name: cp-fields-yaml

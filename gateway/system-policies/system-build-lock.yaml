@@ -7,5 +7,5 @@ policies:
     filePath: ./analytics
   - name: wso2_apip_sys_jwks
     filePath: ./jwks
-  - name: apip_sys_budget
+  - name: choreolabs_apip_sys_budget
     filePath: ./budget

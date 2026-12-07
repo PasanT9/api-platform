@@ -126,7 +126,7 @@ func TestCodecRejectsOtherTypes(t *testing.T) {
 	if err := (Codec{}).Unmarshal([]byte(`{}`), new(string)); err == nil {
 		t.Fatal("decoded into a type that is not a counterproto message")
 	}
-	if FullSyncMethod != "/choreo.apip.counters.v1.Counters/Sync" {
+	if FullSyncMethod != "/choreolabs.apip.counters.v1.Counters/Sync" {
 		t.Fatalf("method path %s", FullSyncMethod)
 	}
 }
