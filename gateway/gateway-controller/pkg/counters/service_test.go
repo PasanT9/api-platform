@@ -115,7 +115,7 @@ func TestServiceCountsTheContractExample(t *testing.T) {
 		unpriced = "budget-unpriced:online-shop-team:all:2026-12-01"
 		idle     = "budget:online-shop-monthly:agent=online-shop/order-tracker|apiKey=tracker-key|llmProvider=openai:2026-12-01"
 		cost     = "cost:agent=support-assistant|apiKey=support-key|llmProvider=openai|model=gpt-4o|project=online-shop:2026-12-01"
-		missing  = "cost-missing-price:agent=support-assistant|apiKey=support-key|llmProvider=openai|model=ft%3Agpt-4o%3Awso2%3Asupport|project=online-shop:2026-12-01"
+		missing  = "cost-missing-price:agent=support-assistant|apiKey=support-key|llmProvider=openai|model=ft%3Agpt-4o%3Achoreo%3Asupport|project=online-shop:2026-12-01"
 	)
 	pending := NewCostStore(quiet)
 	stream := openStream(t, NewRouting(NewMemory(0), pending))
@@ -137,6 +137,6 @@ func TestServiceCountsTheContractExample(t *testing.T) {
 		byModel[r.Model] = r
 	}
 	assert.Equal(t, int64(13_500), byModel["gpt-4o"].Micros)
-	assert.Equal(t, uint64(1), byModel["ft:gpt-4o:wso2:support"].MissingPriceRequests)
+	assert.Equal(t, uint64(1), byModel["ft:gpt-4o:choreo:support"].MissingPriceRequests)
 	assert.Equal(t, "online-shop", byModel["gpt-4o"].Project)
 }

@@ -7,5 +7,5 @@ policies:
     filePath: ./analytics
   - name: wso2_apip_sys_jwks
     filePath: ./jwks
-  - name: wso2_apip_sys_budget
+  - name: apip_sys_budget
     filePath: ./budget

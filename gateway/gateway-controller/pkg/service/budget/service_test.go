@@ -1042,12 +1042,12 @@ func TestDelete_KeepsSpendForABudgetMadeAgain(t *testing.T) {
 }
 
 // budgetKeyField is where the API says a budget key is at fault.
-const budgetKeyField = "metadata.annotations.gateway.api-platform.wso2.com/budget-key"
+const budgetKeyField = "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
 
 // withBudgetKey is validBudget, under the given name, annotated with a budget key.
 func withBudgetKey(name, key string) string {
 	return strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
-		fmt.Sprintf(`"metadata": {"name": %q, "annotations": {"gateway.api-platform.wso2.com/budget-key": %q}}`, name, key), 1)
+		fmt.Sprintf(`"metadata": {"name": %q, "annotations": {"gateway.api-platform.choreolabs.com/budget-key": %q}}`, name, key), 1)
 }
 
 func named(name string) string {

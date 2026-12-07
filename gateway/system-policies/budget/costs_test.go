@@ -84,19 +84,19 @@ func TestCostStatsCountEveryRequestWithoutABudget(t *testing.T) {
 	mem := counters.NewMemory()
 	p.tracker = newTracker(mem)
 
-	support := call{provider: "openai", project: "api-platform", subject: "alice@wso2.com", params: costRoute("support-agent")}
+	support := call{provider: "openai", project: "api-platform", subject: "alice@choreolabs.com", params: costRoute("support-agent")}
 	sendWithUsage(t, p, support, "1.5", costStatusCalculated, usageStatusExtracted, "gpt-4o")
 	sendWithUsage(t, p, support, "0.5", costStatusCalculated, usageStatusExtracted, "gpt-4o")
 
 	labels := map[string]string{
-		costLabelProject: "api-platform", costLabelAgent: "support-agent", costLabelUser: "alice@wso2.com",
+		costLabelProject: "api-platform", costLabelAgent: "support-agent", costLabelUser: "alice@choreolabs.com",
 		costLabelLLMProvider: "openai", costLabelModel: "gpt-4o",
 	}
 	key := costKey(namespaceCost, labels)
 	if total, _ := mem.Total(key); total != 2 {
 		t.Fatalf("cost %v, want 2", total)
 	}
-	if want := "agent=support-agent|llmProvider=openai|model=gpt-4o|project=api-platform|user=alice@wso2.com"; key.ID != want {
+	if want := "agent=support-agent|llmProvider=openai|model=gpt-4o|project=api-platform|user=alice@choreolabs.com"; key.ID != want {
 		t.Fatalf("counter ID %s, want %s", key.ID, want)
 	}
 }

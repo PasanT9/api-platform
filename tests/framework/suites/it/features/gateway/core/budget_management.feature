@@ -780,7 +780,7 @@ Feature: Budget management
       | action              | block                     |
       | spec.filters        | [{"type":"llmProvider","id":"${CTX:providerName}"}] |
       | spec.limit.blockAt  | 1                         |
-      | metadata.annotations | {"gateway.api-platform.wso2.com/budget-key":"${CTX:budgetName}-2"} |
+      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"${CTX:budgetName}-2"} |
     Then the response status code should be 201
     When I send a "GET" request to the "policy-engine" service at "/config_dump" until lazy resource "${CTX:budgetName}" of type "Budget" is present
     Then the response status code should be 200
@@ -802,7 +802,7 @@ Feature: Budget management
       | amount               | "10"                     |
       | period               | day                      |
       | action               | block                    |
-      | metadata.annotations | {"gateway.api-platform.wso2.com/budget-key":"${CTX:firstName}-key"} |
+      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"${CTX:firstName}-key"} |
     Then the response status code should be 201
 
     When I create Budget from "resources/templates/budget.yaml" with values:
@@ -811,9 +811,9 @@ Feature: Budget management
       | amount               | "10"                     |
       | period               | day                      |
       | action               | block                    |
-      | metadata.annotations | {"gateway.api-platform.wso2.com/budget-key":"${CTX:firstName}-key"} |
+      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"${CTX:firstName}-key"} |
     Then the response status code should be 409
-    And the JSON response field "errors[0].field" should be "metadata.annotations.gateway.api-platform.wso2.com/budget-key"
+    And the JSON response field "errors[0].field" should be "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
     And the JSON response field "errors[0].message" should be "Budget key is already in use"
 
     When I create Budget from "resources/templates/budget.yaml" with values:
@@ -822,7 +822,7 @@ Feature: Budget management
       | amount               | "10"                     |
       | period               | day                      |
       | action               | block                    |
-      | metadata.annotations | {"gateway.api-platform.wso2.com/budget-key":"not a key"} |
+      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"not a key"} |
     Then the response status code should be 400
-    And the JSON response field "errors[0].field" should be "metadata.annotations.gateway.api-platform.wso2.com/budget-key"
+    And the JSON response field "errors[0].field" should be "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
     And the JSON response field "errors[0].message" should be "Budget key is invalid"

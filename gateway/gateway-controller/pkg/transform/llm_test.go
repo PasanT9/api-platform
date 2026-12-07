@@ -46,7 +46,7 @@ func TestWithBudgetEnforcement(t *testing.T) {
 	auth := policyenginev1.PolicyInstance{Name: "api-key-auth", Version: "v1"}
 	guardrail := policyenginev1.PolicyInstance{Name: "pii-masking", Version: "v1"}
 	costLimit := policyenginev1.PolicyInstance{Name: "llm-cost-based-ratelimit", Version: "v1"}
-	const budget = "wso2_apip_sys_budget@v1"
+	const budget = "apip_sys_budget@v1"
 
 	provider := &models.StoredConfig{Kind: models.KindLlmProvider}
 	oneProviderProxy := &models.StoredConfig{
@@ -140,7 +140,7 @@ func TestBudgetsAreOnlyPlacedWhenEnabled(t *testing.T) {
 	for _, p := range on.withBudgets(provider, chain) {
 		names = append(names, p.Name)
 	}
-	assert.Equal(t, []string{"api-key-auth", "wso2_apip_sys_budget", "llm-cost"}, names)
+	assert.Equal(t, []string{"api-key-auth", "apip_sys_budget", "llm-cost"}, names)
 }
 
 // AI cost stats on, budgets off: the policy is placed too, told to count every request.
@@ -151,7 +151,7 @@ func TestCostStatsPlaceThePolicyWithoutBudgets(t *testing.T) {
 	cfg.AICostManagement.Tracking.Enabled = true
 	chain := NewRestAPITransformer(testRouterCfg(), cfg, defs).withBudgets(provider, nil)
 	require.Len(t, chain, 2)
-	assert.Equal(t, "wso2_apip_sys_budget", chain[0].Name)
+	assert.Equal(t, "apip_sys_budget", chain[0].Name)
 	assert.Equal(t, true, chain[0].Parameters["costStats"])
 
 	budgetsOnly := &config.Config{}

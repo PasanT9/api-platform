@@ -334,8 +334,8 @@ func TestUsageIDs(t *testing.T) {
 	if got := usageID(nil); got != sharedUsage {
 		t.Fatalf("shared %s", got)
 	}
-	got := usageID([]allocated{{valueTypeLLMProvider, "openai"}, {valueTypeAttribute, "alice@wso2.com"}})
-	if want := "attribute=alice@wso2.com|llmProvider=openai"; got != want {
+	got := usageID([]allocated{{valueTypeLLMProvider, "openai"}, {valueTypeAttribute, "alice@choreolabs.com"}})
+	if want := "attribute=alice@choreolabs.com|llmProvider=openai"; got != want {
 		t.Fatalf("separate %s, want %s", got, want)
 	}
 }

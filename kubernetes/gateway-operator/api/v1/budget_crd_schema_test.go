@@ -59,7 +59,7 @@ spec:
     - type: project
       id: online-shop
     - type: attribute
-      expression: request.Auth.Claims["email"].endsWith("@wso2.com")
+      expression: request.Auth.Claims["email"].endsWith("@choreolabs.com")
   exemptions:
     - type: agent
       project: online-shop

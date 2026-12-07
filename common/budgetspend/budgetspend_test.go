@@ -74,8 +74,8 @@ func TestControlPlaneIDsAreUnchanged(t *testing.T) {
 		{"online-shop-monthly", []Value{{"agent", "online-shop/support-assistant"}, {"apiKey", "support-key"}, {"llmProvider", "openai"}},
 			"11403fc5-3477-5d64-b985-1933410340e8"},
 		{"online-shop-team", nil, "5bacfde5-ebca-56b3-a3d7-a5b20c27b4cf"},
-		{"research", []Value{{"attribute", "R&D: a|b=c 50%"}, {"attribute", "alice@wso2.com"}, {"llmProvider", "openai"}},
-			"9de5ef70-d91e-56d1-9f56-f47c207a0f70"},
+		{"research", []Value{{"attribute", "R&D: a|b=c 50%"}, {"attribute", "alice@choreolabs.com"}, {"llmProvider", "openai"}},
+			"dd9a73da-6091-5271-8800-be6b43f5ee48"},
 	}
 	for _, u := range usages {
 		_, parsed, ok := ParseCounterID(CounterID(u.budget, Who(u.values)))
@@ -89,8 +89,8 @@ func TestControlPlaneIDsAreUnchanged(t *testing.T) {
 	}{
 		{[]Value{{"agent", "support-assistant"}, {"apiKey", "support-key"}, {"llmProvider", "openai"}, {"model", "gpt-4o"}, {"project", "online-shop"}},
 			"adc7adf8-8e54-57f0-b807-4cf41a7a36f9"},
-		{[]Value{{"llmProvider", "openai"}, {"model", "ft:gpt-4o:wso2:support"}, {"user", "alice@wso2.com"}, {"environment", "prod"}},
-			"49c730d9-c356-5e3a-97e0-f3960a9a407d"},
+		{[]Value{{"llmProvider", "openai"}, {"model", "ft:gpt-4o:choreo:support"}, {"user", "alice@choreolabs.com"}, {"environment", "prod"}},
+			"0b89b976-4648-5afe-be8c-a57354903842"},
 	}
 	for _, c := range costs {
 		parsed, ok := ParseWho(Who(c.values))

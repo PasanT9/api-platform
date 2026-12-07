@@ -65,7 +65,7 @@ Feature: Budgets on an LLM provider secured with jwt-auth
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    When I get a JWT token from the mock JWKS server with issuer "http://testbench:3001/token" and claims "sub=alice@wso2.com" and store it as "aliceToken"
+    When I get a JWT token from the mock JWKS server with issuer "http://testbench:3001/token" and claims "sub=alice@choreolabs.com" and store it as "aliceToken"
     And I set header "Authorization" to "Bearer ${CTX:aliceToken}"
     And I send a "POST" request to "${CTX:providerContext}/openai/v1/chat-cached" until status 429 with body:
       """
@@ -75,7 +75,7 @@ Feature: Budgets on an LLM provider secured with jwt-auth
     And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
 
     # Another user has an allowance of their own.
-    When I get a JWT token from the mock JWKS server with issuer "http://testbench:3001/token" and claims "sub=bob@wso2.com" and store it as "bobToken"
+    When I get a JWT token from the mock JWKS server with issuer "http://testbench:3001/token" and claims "sub=bob@choreolabs.com" and store it as "bobToken"
     And I set header "Authorization" to "Bearer ${CTX:bobToken}"
     And I send a "POST" request to "${CTX:providerContext}/openai/v1/chat-cached" with body:
       """

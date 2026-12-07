@@ -262,7 +262,7 @@ func TestBudgetSpendIsShownAndKeptOnDelete(t *testing.T) {
 	server := newBudgetTestServer(t)
 	store := counters.NewMemory(0)
 	prefix := budgetspend.CounterIDPrefix("research-team-monthly")
-	alice, bob := prefix+"attribute=alice@wso2.com", prefix+"attribute=bob@wso2.com"
+	alice, bob := prefix+"attribute=alice@choreolabs.com", prefix+"attribute=bob@choreolabs.com"
 	reported := &fakeReported{}
 	server.SetBudgetSpend(store, reported)
 	require.Equal(t, http.StatusCreated, postBudget(server, testBudgetBody).Code)
@@ -296,7 +296,7 @@ func TestBudgetSpendIsShownAndKeptOnDelete(t *testing.T) {
 	assert.Equal(t, 2, page.Total)
 	require.Len(t, page.Usages, 1)
 	assert.Equal(t, "2.25", page.Usages[0].Spent, "highest spend first")
-	assert.Equal(t, map[string]string{"attribute": "bob@wso2.com"}, page.Usages[0].Usage, "named from its counter")
+	assert.Equal(t, map[string]string{"attribute": "bob@choreolabs.com"}, page.Usages[0].Usage, "named from its counter")
 
 	// Amounts read as the control planes write them: two decimals at least.
 	offset := 1
@@ -427,9 +427,9 @@ func TestBudgetAPIErrorsAreGeneric(t *testing.T) {
 	check("unknown budget", budgetRequest(server, http.MethodGet, "missing", ""), http.StatusNotFound)
 	assert.Equal(t, []string{"metadata.name"}, check("taken name", postBudget(server, testBudgetBody), http.StatusConflict))
 	check("not a document", postBudget(server, "{not json"), http.StatusBadRequest)
-	const keyField = "metadata.annotations.gateway.api-platform.wso2.com/budget-key"
+	const keyField = "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
 	keyed := strings.Replace(testBudgetBody, `"research-team-monthly"`,
-		`"keyed", "annotations": {"gateway.api-platform.wso2.com/budget-key": "research-team-monthly"}`, 1)
+		`"keyed", "annotations": {"gateway.api-platform.choreolabs.com/budget-key": "research-team-monthly"}`, 1)
 	taken := postBudget(server, keyed)
 	assert.Equal(t, []string{keyField}, check("taken key", taken, http.StatusConflict))
 	_, _, details := errorBody(t, taken)

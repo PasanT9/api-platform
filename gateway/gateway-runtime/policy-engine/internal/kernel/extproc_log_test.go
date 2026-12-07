@@ -43,7 +43,7 @@ func TestDebugLogOfAResponseShowsNamesAndSizesOnly(t *testing.T) {
 	}
 	mutation := &extprocv3.CommonResponse{
 		HeaderMutation: &extprocv3.HeaderMutation{
-			SetHeaders:    []*corev3.HeaderValueOption{headers("x-wso2-budget-admitted", true), headers("authorization", false), headers("x-api-key", true)},
+			SetHeaders:    []*corev3.HeaderValueOption{headers("x-choreolabs-budget-admitted", true), headers("authorization", false), headers("x-api-key", true)},
 			RemoveHeaders: []string{"x-removed"},
 		},
 		BodyMutation: &extprocv3.BodyMutation{Mutation: &extprocv3.BodyMutation_Body{Body: []byte(secret + secret)}},
@@ -63,7 +63,7 @@ func TestDebugLogOfAResponseShowsNamesAndSizesOnly(t *testing.T) {
 		logged := responseForLog(resp)
 
 		assert.NotContains(t, logged, secret, phase)
-		for _, name := range []string{"x-wso2-budget-admitted", "authorization", "x-api-key"} {
+		for _, name := range []string{"x-choreolabs-budget-admitted", "authorization", "x-api-key"} {
 			assert.Contains(t, logged, name, "%s: a header is named", phase)
 		}
 		assert.Contains(t, logged, "x-removed", phase)

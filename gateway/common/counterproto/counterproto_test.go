@@ -36,7 +36,7 @@ const (
     "budget-unpriced:online-shop-team:all:2026-12-01": {"add": 1},
     "budget:online-shop-monthly:agent=online-shop/order-tracker|apiKey=tracker-key|llmProvider=openai:2026-12-01": {"add": 0},
     "cost:agent=support-assistant|apiKey=support-key|llmProvider=openai|model=gpt-4o|project=online-shop:2026-12-01": {"add": 0.0135},
-    "cost-missing-price:agent=support-assistant|apiKey=support-key|llmProvider=openai|model=ft%3Agpt-4o%3Awso2%3Asupport|project=online-shop:2026-12-01": {"add": 1}
+    "cost-missing-price:agent=support-assistant|apiKey=support-key|llmProvider=openai|model=ft%3Agpt-4o%3Achoreo%3Asupport|project=online-shop:2026-12-01": {"add": 1}
   }
 }`
 	exampleResponse = `{
@@ -126,7 +126,7 @@ func TestCodecRejectsOtherTypes(t *testing.T) {
 	if err := (Codec{}).Unmarshal([]byte(`{}`), new(string)); err == nil {
 		t.Fatal("decoded into a type that is not a counterproto message")
 	}
-	if FullSyncMethod != "/wso2.apip.counters.v1.Counters/Sync" {
+	if FullSyncMethod != "/choreo.apip.counters.v1.Counters/Sync" {
 		t.Fatalf("method path %s", FullSyncMethod)
 	}
 }
