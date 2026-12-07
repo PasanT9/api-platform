@@ -65,6 +65,11 @@ func TestNewCounterSyncer_UsesXDSTimeouts(t *testing.T) {
 	cfg.PolicyEngine.XDS.MaxReconnectDelay = time.Hour
 	s = newCounterSyncer(cfg, counters.NewService("engine", 0), "controller:18001")
 	assert.Equal(t, config.MaxCountersSyncReconnectDelay, s.MaxBackoff)
+
+	// The first wait is capped too.
+	cfg.PolicyEngine.XDS.InitialReconnectDelay = 30 * time.Minute
+	s = newCounterSyncer(cfg, counters.NewService("engine", 0), "controller:18001")
+	assert.Equal(t, config.MaxCountersSyncReconnectDelay, s.InitialBackoff)
 }
 
 // With [counters.redis] enabled the counters are synced with Redis, retried as configured.

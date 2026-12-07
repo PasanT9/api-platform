@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -346,6 +347,13 @@ func TestBudgetSpendIsShownAndKeptOnDelete(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
 	require.Len(t, page.Usages, 1)
 	assert.Equal(t, "1.50", page.Usages[0].Spent)
+
+	huge := math.MaxInt
+	rec = httptest.NewRecorder()
+	server.GetBudgetUsage(rec, httptest.NewRequest(http.MethodGet, "/", nil), "research-team-monthly", api.GetBudgetUsageParams{Limit: &limit, Offset: &huge})
+	require.Equal(t, http.StatusOK, rec.Code, "an offset past the end is an empty page")
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
+	assert.Empty(t, page.Usages)
 
 	bad := 101
 	rec = httptest.NewRecorder()

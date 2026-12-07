@@ -861,3 +861,16 @@ func TestControlPlaneAnswersAreNotRepeatedInErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "500")
 
 }
+
+// The configured response limit bounds the budget list too.
+func TestFetchBudgets_HonoursTheResponseLimit(t *testing.T) {
+	server := newHTTPTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"budgetId":"b1"},{"budgetId":"b2"}]`))
+	}))
+	defer server.Close()
+	svc := NewAPIUtilsService(PlatformAPIConfig{BaseURL: server.URL, Token: "test-token", MaxResponseBytes: 10},
+		testHTTPClient(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	_, err := svc.FetchBudgets()
+	assert.Error(t, err)
+}

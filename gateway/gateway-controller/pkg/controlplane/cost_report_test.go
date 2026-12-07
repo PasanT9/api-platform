@@ -428,6 +428,25 @@ func TestCostReport_FlushOnShutdown(t *testing.T) {
 	assert.Equal(t, 1, rig.store.Waiting())
 }
 
+// A send already under way does not make the shutdown flush outlast its budget.
+func TestCostReport_FlushStopsWaitingForASendUnderWay(t *testing.T) {
+	cp := newStubCP(t)
+	rig := newCostRig(t, cp, true, func(r *CostReporter) { r.interval = time.Hour })
+	rig.r.stepMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		rig.r.Flush(100 * time.Millisecond)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("Flush waited past its budget")
+	}
+	rig.r.stepMu.Unlock()
+	<-done
+}
+
 // Cost the policy engines report just before shutdown (they sync once a second) is waited
 // for and goes out in the final send.
 func TestCostReport_StopWaitsForTheEnginesLastReport(t *testing.T) {
