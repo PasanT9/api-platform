@@ -307,3 +307,98 @@ func TestBudgetUsage_ReportsAnEnvironmentUsage(t *testing.T) {
 		Usage: map[string]string{"environment": "production"}, Spent: "2.5",
 	}}, s.messages[0].Payload.Usages)
 }
+
+// A usage is reported with the source of the counter it was counted in: asked of the store the
+// counters are in, and sent again as it was.
+func TestBudgetUsage_ReportsTheSourceOfItsCounter(t *testing.T) {
+	now := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+	r := usageReporter(&now)
+	sources := map[string]string{"research:all": "source-a", "support:all": ""}
+	r.SetSources(func(k counterproto.Key) string { return sources[k.ID] })
+	r.SetBudgets(gatewayBudgets{monthlyBudget("research", "")})
+	window := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	research := counterproto.KeyFor("budget", "research:all", window)
+	support := counterproto.KeyFor("budget", "support:all", window)
+	r.Observe([]counterproto.Add{{Key: research, Delta: 1}, {Key: support, Delta: 1}},
+		[]counterproto.Total{{Key: research, Total: 1}, {Key: support, Total: 2}})
+
+	s := &sentUsage{}
+	r.flush(s.send)
+
+	require.Len(t, s.messages, 1)
+	got := map[string]string{}
+	for _, e := range s.messages[0].Payload.Usages {
+		got[e.Budget] = e.Source
+	}
+	assert.Equal(t, map[string]string{"research": "source-a", "support": ""}, got)
+
+	for _, e := range s.messages[0].Payload.Usages {
+		raw, err := json.Marshal(e)
+		require.NoError(t, err)
+		if e.Budget == "research" {
+			assert.Contains(t, string(raw), `"source":"source-a"`, "the field is named source in the message")
+		} else {
+			assert.NotContains(t, string(raw), `"source"`, "a counter with none sends none")
+		}
+	}
+
+	r.Resend("research")
+	again := &sentUsage{}
+	r.flush(again.send)
+	require.Len(t, again.messages, 1)
+	assert.Equal(t, "source-a", again.messages[0].Payload.Usages[0].Source)
+}
+
+// A counter made again can reach the total its predecessor had: it is still reported, as its
+// own source, also when it appears while a report is on its way.
+func TestBudgetUsage_ReportsANewSourceWithAnEqualTotal(t *testing.T) {
+	now := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+	r := usageReporter(&now)
+	source := "first"
+	r.SetSources(func(counterproto.Key) string { return source })
+	r.SetBudgets(gatewayBudgets{monthlyBudget("research", "")})
+	key := counterproto.KeyFor("budget", "research:all", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	observe := func() {
+		r.Observe([]counterproto.Add{{Key: key, Delta: 1}}, []counterproto.Total{{Key: key, Total: 10}})
+	}
+	sourcesSent := func(s *sentUsage) []string {
+		var got []string
+		for _, m := range s.messages {
+			for _, e := range m.Payload.Usages {
+				got = append(got, e.Source)
+			}
+		}
+		return got
+	}
+	observe()
+	r.flush((&sentUsage{}).send)
+
+	source = "second"
+	observe()
+	again := &sentUsage{}
+	r.flush(again.send)
+	assert.Equal(t, []string{"second"}, sourcesSent(again), "the same total from a new source is sent")
+
+	source = "third"
+	observe()
+	during := &sentUsage{}
+	r.flush(func(data []byte) error {
+		source = "fourth" // the counter is made again while the report is being sent
+		observe()
+		return during.send(data)
+	})
+	after := &sentUsage{}
+	r.flush(after.send)
+	assert.Equal(t, []string{"fourth"}, sourcesSent(after), "a source that changed during a send stays to be sent")
+
+	// The new counter starts from nothing: the old one's unpriced requests are not its.
+	unpriced := counterproto.KeyFor("budget-unpriced", "research:all", key.WindowTime())
+	r.Observe([]counterproto.Add{{Key: unpriced, Delta: 1}}, []counterproto.Total{{Key: unpriced, Total: 2}})
+	r.flush((&sentUsage{}).send)
+	source = "fifth"
+	observe()
+	fifth := &sentUsage{}
+	r.flush(fifth.send)
+	require.Len(t, fifth.messages, 1)
+	assert.Equal(t, int64(0), fifth.messages[0].Payload.Usages[0].UnpricedRequests)
+}

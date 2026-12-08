@@ -20,6 +20,7 @@ package counters
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -140,4 +141,102 @@ func TestStoreTotalsByPrefix(t *testing.T) {
 			assert.ElementsMatch(t, []counterproto.Total{{Key: gone1, Total: 1}, {Key: gone2, Total: 2}}, totals)
 		})
 	}
+}
+
+// A budget counter in memory has a source, as one in Redis has: spent and unpriced requests of
+// the same counter share it, it is kept while the counter lives and is new once the counter
+// was forgotten. Other counters have none.
+func TestMemoryGivesBudgetCountersASource(t *testing.T) {
+	now := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+	m := NewMemory(time.Hour)
+	m.now = func() time.Time { return now }
+	spent := counterproto.KeyFor("budget", "team:all", november)
+	unpriced := counterproto.KeyFor("budget-unpriced", "team:all", november)
+	other := counterproto.KeyFor("budget", "research:all", november)
+	cost := counterproto.KeyFor("cost", "agent=a", november)
+	sync := func(id string, keys ...counterproto.Key) {
+		t.Helper()
+		adds := make([]counterproto.Add, len(keys))
+		for i, k := range keys {
+			adds[i] = counterproto.Add{Key: k, Delta: 1}
+		}
+		_, err := m.Sync(context.Background(), "engine", id, adds, nil)
+		require.NoError(t, err)
+	}
+
+	assert.Empty(t, m.SourceOf(spent), "nothing counted yet")
+	sync("1", unpriced) // the unpriced count comes first, as for a request with no price
+	sync("2", spent, other)
+	first := m.SourceOf(spent)
+	assert.NotEmpty(t, first)
+	assert.Equal(t, first, m.SourceOf(unpriced), "spent and unpriced requests of one counter share it")
+	assert.NotEqual(t, first, m.SourceOf(other))
+	assert.Empty(t, m.SourceOf(cost), "only budget counters have one")
+
+	sync("3", spent)
+	assert.Equal(t, first, m.SourceOf(spent), "kept while the counter lives")
+
+	now = now.Add(2 * time.Hour) // longer than the retention, with nothing added
+	sync("4", other)
+	sync("5", spent)
+	assert.NotEqual(t, first, m.SourceOf(spent), "a counter forgotten and made again is told apart")
+}
+
+// A budget counter's spend, unpriced requests and source are forgotten together: spend alone
+// going would let the next spend be reported under the old source, which the control plane
+// already holds a higher total for.
+func TestMemoryForgetsABudgetCounterWhole(t *testing.T) {
+	now := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+	m := NewMemory(time.Hour)
+	m.now = func() time.Time { return now }
+	spent := counterproto.KeyFor("budget", "team:all", november)
+	unpriced := counterproto.KeyFor("budget-unpriced", "team:all", november)
+	other := counterproto.KeyFor("budget", "research:all", november)
+	report := 0
+	add := func(key counterproto.Key) {
+		t.Helper()
+		report++
+		_, err := m.Sync(context.Background(), "engine", strconv.Itoa(report), []counterproto.Add{{Key: key, Delta: 1}}, nil)
+		require.NoError(t, err)
+	}
+	total := func(key counterproto.Key) float64 {
+		t.Helper()
+		report++
+		got, err := m.Sync(context.Background(), "engine", strconv.Itoa(report), nil, []counterproto.Key{key})
+		require.NoError(t, err)
+		return got[0].Total
+	}
+
+	add(spent)
+	first := m.SourceOf(spent)
+	now = now.Add(40 * time.Minute)
+	add(unpriced)
+	now = now.Add(21 * time.Minute) // over an hour since the spend, not since the unpriced request
+	add(other)
+	assert.Equal(t, float64(1), total(spent), "kept while the counter is in use")
+	assert.Equal(t, first, m.SourceOf(spent))
+
+	now = now.Add(2 * time.Hour)
+	add(other)
+	assert.Zero(t, total(spent))
+	assert.Zero(t, total(unpriced))
+	add(spent)
+	assert.NotEqual(t, first, m.SourceOf(spent), "made again, told apart")
+}
+
+// A restarted controller counts from nothing under a new source, so the control plane adds its
+// totals to the ones of before: 10 and then 3 is 13 there, not 10.
+func TestMemoryAfterARestartHasANewSource(t *testing.T) {
+	spent := counterproto.KeyFor("budget", "team:all", november)
+	run := func(delta float64) (float64, string) {
+		t.Helper()
+		m := NewMemory(time.Hour)
+		got, err := m.Sync(context.Background(), "engine", "1", []counterproto.Add{{Key: spent, Delta: delta}}, []counterproto.Key{spent})
+		require.NoError(t, err)
+		return got[0].Total, m.SourceOf(spent)
+	}
+	before, beforeSource := run(10)
+	after, afterSource := run(3)
+	assert.Equal(t, []float64{10, 3}, []float64{before, after})
+	assert.NotEqual(t, beforeSource, afterSource)
 }

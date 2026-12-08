@@ -101,15 +101,19 @@ func (f *Redis) Sync(_ context.Context, keys []string, args []any) ([]string, er
 		f.expires[keys[0]] = f.now.Add(markerTTL)
 		for i := range n {
 			key := keys[2+i]
-			field, delta := args[3+2*i].(string), args[4+2*i].(string)
+			field, delta, id := args[3+3*i].(string), args[4+3*i].(string), args[5+3*i].(string)
 			f.expire(key)
-			if f.hashes[key] == nil {
+			made := f.hashes[key] == nil
+			if made {
 				f.hashes[key] = map[string]string{}
 			}
 			h := f.hashes[key]
 			total, _ := strconv.ParseFloat(orZero(h[field]), 64)
 			add, _ := strconv.ParseFloat(delta, 64)
 			h[field] = strconv.FormatFloat(total+add, 'f', -1, 64)
+			if made && id != "" {
+				h["id"] = id
+			}
 			f.expires[key] = f.now.Add(retention)
 			f.set(keys[1])[key] = true
 		}
@@ -120,9 +124,17 @@ func (f *Redis) Sync(_ context.Context, keys []string, args []any) ([]string, er
 	out := make([]string, 0, len(keys)-n-2)
 	for i, key := range keys[n+2:] {
 		f.expire(key)
-		out = append(out, orZero(f.hashes[key][args[3+2*n+i].(string)]))
+		out = append(out, orZero(f.hashes[key][args[3+3*n+i].(string)]))
 	}
 	return out, nil
+}
+
+// Put writes a hash as it was made before hashes had an ID, for tests.
+func (f *Redis) Put(key string, fields map[string]string, ttl time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hashes[key] = maps.Clone(fields)
+	f.expires[key] = f.now.Add(ttl)
 }
 
 // set returns the set at key, creating it. Callers hold mu.

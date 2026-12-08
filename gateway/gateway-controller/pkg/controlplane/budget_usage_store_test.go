@@ -94,9 +94,11 @@ func TestBudgetUsage_SendsWhatEnginesWroteToRedis(t *testing.T) {
 
 	sent := u.flush(t)
 	require.Contains(t, sent, "per-agent")
+	source := sent["per-agent"].Source
+	assert.NotEmpty(t, source, "the hash's own ID")
 	assert.Equal(t, map[string]UsageEntry{"per-agent": {
 		Budget: "per-agent", PeriodStart: "2026-11-01",
-		UsageUUID: budgetspend.UsageUUID("per-agent", perAgent), Usage: map[string]string{"agent": "api-platform/support-agent"},
+		UsageUUID: budgetspend.UsageUUID("per-agent", perAgent), Source: source, Usage: map[string]string{"agent": "api-platform/support-agent"},
 		Spent: "0.5", UnpricedRequests: 2,
 	}}, sent)
 	assert.Empty(t, u.flush(t), "nothing changed since")
@@ -177,9 +179,11 @@ func TestBudgetUsage_ResendsABudgetsCurrentPeriodFromRedis(t *testing.T) {
 
 	require.Len(t, s.messages, 1)
 	require.Len(t, s.messages[0].Payload.Usages, 1)
+	source := s.messages[0].Payload.Usages[0].Source
+	assert.NotEmpty(t, source)
 	assert.Equal(t, []UsageEntry{{
 		Budget: "research", PeriodStart: "2026-11-01", UsageUUID: budgetspend.UsageUUID("research", nil),
-		Usage: map[string]string{}, Spent: "3",
+		Source: source, Usage: map[string]string{}, Spent: "3",
 	}}, s.messages[0].Payload.Usages)
 }
 
@@ -197,4 +201,20 @@ func TestBudgetUsage_LeavesTheListWhileDisconnected(t *testing.T) {
 	connected = true
 	assert.Len(t, u.flush(t), 1)
 	assert.Empty(t, u.redis.Members(u.store.ChangedKey()))
+}
+
+// Totals read from Redis are reported with the source of the hash they were read from, the
+// same on every send.
+func TestBudgetUsage_ReportsTheSourceOfTheRedisHash(t *testing.T) {
+	u := newRedisUsage()
+	u.engineAdds(t, counterproto.Add{Key: teamSpend, Delta: 2})
+	first := u.flush(t)["team"]
+	require.NotEmpty(t, first.Source)
+
+	u.engineAdds(t, counterproto.Add{Key: teamSpend, Delta: 1})
+	assert.Equal(t, first.Source, u.flush(t)["team"].Source, "a counter keeps its source")
+
+	u.redis.Flush() // Redis loses its data
+	u.engineAdds(t, counterproto.Add{Key: teamSpend, Delta: 1})
+	assert.NotEqual(t, first.Source, u.flush(t)["team"].Source, "a counter made again is told apart")
 }
