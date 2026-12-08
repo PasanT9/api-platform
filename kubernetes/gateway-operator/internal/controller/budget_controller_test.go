@@ -27,7 +27,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
@@ -336,4 +338,37 @@ func TestBudgetCondition_ConflictsAreDeploymentFailures(t *testing.T) {
 
 	require.Equal(t, apiv1.ReasonDeploymentFailed, cond.Reason)
 	require.Contains(t, cond.Message, "owned by the control plane")
+}
+
+// TestBudgetListHelpersWired asserts BudgetList is handled by the generic APIGateway-event
+// mapper. Both switches answer nil for a list type they do not know, so a missing case is a
+// silent no-op: a Budget made before its gateway would never be reconciled once the gateway
+// appears.
+func TestBudgetListHelpersWired(t *testing.T) {
+	require.IsType(t, &apiv1.BudgetList{}, newObjectListSameType(&apiv1.BudgetList{}))
+
+	list := &apiv1.BudgetList{Items: []apiv1.Budget{
+		{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "ns"}},
+	}}
+	items := extractItems(list)
+	require.Len(t, items, 2)
+	require.Equal(t, "a", items[0].GetName())
+	require.Equal(t, "b", items[1].GetName())
+}
+
+// TestGatewayEventEnqueuesEveryBudget runs the mapper the Budget controller registers for
+// APIGateway events against a client that holds two Budgets.
+func TestGatewayEventEnqueuesEveryBudget(t *testing.T) {
+	scheme := runtime.NewScheme()
+	utilruntime.Must(apiv1.AddToScheme(scheme))
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&apiv1.Budget{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}},
+		&apiv1.Budget{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "ns"}},
+	).Build()
+
+	requests := enqueueAllOfKind(k8sClient, &apiv1.BudgetList{})(context.Background(),
+		&apiv1.APIGateway{ObjectMeta: metav1.ObjectMeta{Name: "gw", Namespace: "ns"}})
+
+	require.Len(t, requests, 2)
 }
