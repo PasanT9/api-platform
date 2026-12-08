@@ -24,6 +24,8 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -35,6 +37,7 @@ import (
 
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/storage"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/utils"
 )
 
@@ -65,7 +68,7 @@ func TestSyncBudgets_SavesTheListedBudgetsAndDropsTheRest(t *testing.T) {
 		assert.Equal(t, "test-token", r.Header.Get("api-key"))
 		_ = json.NewEncoder(w).Encode([]utils.ControlPlaneBudget{{
 			BudgetID: "b-listed", UpdatedAt: updated,
-			Budget: json.RawMessage(`{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":"org-monthly"}}`),
+			Budget: json.RawMessage(`{"apiVersion":"gateway.choreolabs.com/v1","kind":"Budget","metadata":{"name":"org-monthly"}}`),
 		}})
 	})
 	applier := &fakeBudgetApplier{stored: []string{"b-listed", "b-gone"}}
@@ -76,7 +79,7 @@ func TestSyncBudgets_SavesTheListedBudgetsAndDropsTheRest(t *testing.T) {
 	require.Len(t, applier.applied, 1)
 	assert.Equal(t, "b-listed", applier.applied[0].BudgetID)
 	assert.True(t, applier.applied[0].UpdatedAt.Equal(updated))
-	assert.JSONEq(t, `{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":"org-monthly"}}`,
+	assert.JSONEq(t, `{"apiVersion":"gateway.choreolabs.com/v1","kind":"Budget","metadata":{"name":"org-monthly"}}`,
 		string(applier.applied[0].Budget))
 	assert.Equal(t, []string{"b-gone"}, applier.deleted, "a control-plane budget no longer listed is deleted")
 }
@@ -244,7 +247,7 @@ func TestBudgetEvents_ReachTheBudgetService(t *testing.T) {
 		"payload": {
 			"budgetId": "b-1",
 			"updatedAt": "2026-11-14T10:00:00Z",
-			"budget": {"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "org-monthly"}}
+			"budget": {"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "org-monthly"}}
 		},
 		"timestamp": "2026-11-14T10:00:01Z",
 		"correlationId": "c-1"
@@ -340,20 +343,25 @@ func TestSyncBudgets_QueuedSyncDoesNotFetchAfterStop(t *testing.T) {
 func TestPushGatewayArtifacts_LeavesBudgetsOut(t *testing.T) {
 	client := createTestClient(t)
 	budget := api.BudgetRequest{
-		ApiVersion: api.BudgetRequestApiVersionGatewayApiPlatformChoreolabsComv1, Kind: api.BudgetRequestKindBudget,
+		ApiVersion: api.BudgetRequestApiVersionGatewayChoreolabsComv1, Kind: api.BudgetRequestKindBudget,
 		Metadata: api.BudgetMetadata{Name: "team-a"},
 	}
-	now := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
-	require.NoError(t, client.db.SaveConfig(&models.StoredConfig{
-		UUID: "budget-a", Kind: models.KindBudget, Handle: "team-a", DisplayName: "team-a", Version: "v1",
-		Configuration: budget, SourceConfiguration: budget, DesiredState: models.StateDeployed,
-		Origin: models.OriginGatewayAPI, CreatedAt: now, UpdatedAt: now,
+	db, err := storage.NewStorage(storage.BackendConfig{
+		Type: "sqlite", SQLitePath: filepath.Join(t.TempDir(), "gateway.db"), GatewayID: "test-gateway",
+	}, slog.Default())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	client.db = db
+	require.NoError(t, db.(storage.BudgetStore).SaveBudget(&models.StoredConfig{
+		UUID: "budget-a", Kind: models.KindBudget, Handle: "team-a",
+		Configuration: budget, SourceConfiguration: budget, Origin: models.OriginGatewayAPI,
 	}))
-	client.apiUtilsService.SetBaseURL("http://127.0.0.1:1") // any request would fail and mark the row
+	var requests atomic.Int32
+	cp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
+	defer cp.Close()
+	client.apiUtilsService.SetBaseURL(cp.URL)
 
 	client.pushGatewayArtifacts()
 
-	stored, err := client.db.GetConfig("budget-a")
-	require.NoError(t, err)
-	assert.Empty(t, stored.CPSyncStatus, "nothing was sent for the budget")
+	assert.Zero(t, requests.Load(), "nothing was sent for the budget")
 }

@@ -49,7 +49,7 @@ import (
 )
 
 const validBudget = `{
-  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
+  "apiVersion": "gateway.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": {"name": "research-team-monthly"},
   "spec": {
@@ -58,14 +58,20 @@ const validBudget = `{
   }
 }`
 
-func newTestService(t *testing.T) (*Service, storage.Storage) {
+// testDB is a gateway database: its artifacts and its budgets.
+type testDB interface {
+	storage.Storage
+	storage.BudgetStore
+}
+
+func newTestService(t *testing.T) (*Service, testDB) {
 	t.Helper()
 	svc, db, _ := newTestServiceWithPath(t)
 	return svc, db
 }
 
 // newTestServiceWithPath also returns the SQLite file, for tests that read the rows directly.
-func newTestServiceWithPath(t *testing.T) (*Service, storage.Storage, string) {
+func newTestServiceWithPath(t *testing.T) (*Service, testDB, string) {
 	t.Helper()
 	env := newTestEnv(t, nil)
 	return env.svc, env.db, env.path
@@ -75,7 +81,7 @@ func newTestServiceWithPath(t *testing.T) (*Service, storage.Storage, string) {
 // lazy-resource manager.
 type testEnv struct {
 	svc       *Service
-	db        storage.Storage
+	db        testDB
 	path      string
 	resources *lazyresourcexds.LazyResourceStateManager
 	events    *recordingEventHub
@@ -104,12 +110,13 @@ func newTestEnv(t *testing.T, publisher Publisher) testEnv {
 	metrics.Init()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	path := filepath.Join(t.TempDir(), "gateway.db")
-	db, err := storage.NewStorage(storage.BackendConfig{
+	opened, err := storage.NewStorage(storage.BackendConfig{
 		Type:       "sqlite",
 		SQLitePath: path,
 		GatewayID:  "test-gateway",
 	}, logger)
 	require.NoError(t, err)
+	db := opened.(testDB)
 	t.Cleanup(func() { _ = db.Close() })
 	seedLLMProvider(t, db, "openai")
 	store := storage.NewLazyResourceStore(logger)
@@ -141,7 +148,7 @@ func seedLLMProvider(t *testing.T, db storage.Storage, name string) {
 
 func TestCreate_AcceptsYAML(t *testing.T) {
 	svc, _ := newTestService(t)
-	body := `apiVersion: gateway.api-platform.choreolabs.com/v1
+	body := `apiVersion: gateway.choreolabs.com/v1
 kind: Budget
 metadata:
   name: org-daily
@@ -322,7 +329,7 @@ func TestUpdate_RejectsFixedFieldChanges(t *testing.T) {
 // An omitted filters list and an empty one both mean all LLM usage, so switching between
 // them is not a change to the filters.
 func TestUpdate_OmittedAndEmptyFiltersAreTheSame(t *testing.T) {
-	const noFilters = `{"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "org-wide"},
+	const noFilters = `{"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "org-wide"},
   "spec": {"limit": {"amount": "500.00", "period": "month", "action": "block"}%s}}`
 	for _, tc := range []struct{ name, created, updated string }{
 		{"stored without, updated with an empty list", "", `, "filters": []`},
@@ -361,13 +368,12 @@ func TestControlPlaneBudgetsAreReadOnly(t *testing.T) {
 	// Store a second budget as if it came from the control plane.
 	cp := *created
 	cp.UUID = "0193f1c2-7a4b-7c3d-9e8f-123456789abc"
-	cp.Handle, cp.DisplayName = "from-control-plane", "from-control-plane"
+	cp.Handle = "from-control-plane"
 	b := cp.SourceConfiguration.(api.BudgetRequest)
 	b.Metadata.Name = cp.Handle
 	cp.SourceConfiguration, cp.Configuration = b, b
-	cp.Origin, cp.CPSyncStatus = models.OriginControlPlane, ""
-	cp.CreatedAt, cp.UpdatedAt = time.Now(), time.Now()
-	require.NoError(t, db.SaveConfig(&cp))
+	cp.Origin = models.OriginControlPlane
+	require.NoError(t, db.SaveBudget(&cp))
 
 	body := strings.Replace(validBudget, "research-team-monthly", "from-control-plane", 1)
 	_, err = svc.Update(UpdateParams{Name: "from-control-plane", Body: []byte(body)})
@@ -386,8 +392,8 @@ func TestDelete(t *testing.T) {
 
 	_, err = svc.Get("research-team-monthly")
 	assert.True(t, errors.Is(err, ErrNotFound), "got %v", err)
-	_, err = db.GetConfig(created.UUID)
-	assert.True(t, storage.IsNotFoundError(err), "artifact row should be gone: %v", err)
+	_, err = db.GetBudget(created.UUID)
+	assert.True(t, storage.IsNotFoundError(err), "budget row should be gone: %v", err)
 
 	err = svc.Delete("research-team-monthly", "", nil)
 	assert.True(t, errors.Is(err, ErrNotFound), "got %v", err)
@@ -524,32 +530,33 @@ func normalise(t *testing.T, v any) any {
 	return out
 }
 
-type artifactRow struct {
-	kind, handle, displayName, version, desiredState, origin string
-	cpSyncStatus                                             sql.NullString
-	updatedAt                                                time.Time
+type budgetRow struct {
+	handle, origin, dataVersion string
+	cpUpdatedAt                 sql.NullTime
+	updatedAt                   time.Time
 }
 
-func readRows(t *testing.T, raw *sql.DB, uuid string) (*artifactRow, string, bool) {
+func readRows(t *testing.T, raw *sql.DB, uuid string) (*budgetRow, string, bool) {
 	t.Helper()
-	var row artifactRow
-	err := raw.QueryRow(`SELECT kind, handle, display_name, version, desired_state, origin, cp_sync_status, updated_at
-		FROM artifacts WHERE uuid = ?`, uuid).Scan(&row.kind, &row.handle, &row.displayName, &row.version,
-		&row.desiredState, &row.origin, &row.cpSyncStatus, &row.updatedAt)
+	var artifacts int
+	require.NoError(t, raw.QueryRow(`SELECT COUNT(*) FROM artifacts WHERE uuid = ?`, uuid).Scan(&artifacts))
+	assert.Zero(t, artifacts, "a budget has no artifacts row")
+	var row budgetRow
+	var configuration []byte
+	var kind string
+	err := raw.QueryRow(`SELECT handle, origin, data_version, cp_updated_at, updated_at, configuration, typeof(configuration)
+		FROM budgets WHERE uuid = ? AND gateway_id = 'test-gateway'`, uuid).Scan(&row.handle, &row.origin,
+		&row.dataVersion, &row.cpUpdatedAt, &row.updatedAt, &configuration, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		var budgets int
-		require.NoError(t, raw.QueryRow(`SELECT COUNT(*) FROM budgets WHERE uuid = ?`, uuid).Scan(&budgets))
-		assert.Zero(t, budgets, "budgets row left behind after its artifacts row was deleted")
 		return nil, "", false
 	}
 	require.NoError(t, err)
-	var configuration string
-	require.NoError(t, raw.QueryRow(`SELECT configuration FROM budgets WHERE uuid = ? AND gateway_id = 'test-gateway'`, uuid).Scan(&configuration))
-	return &row, configuration, true
+	assert.Equal(t, "blob", kind, "configuration is stored as bytes")
+	return &row, string(configuration), true
 }
 
 // TestBudgetShapes_RoundTripThroughStorage checks that every budget the design offers is accepted
-// and that what the REST layer takes is exactly what the artifacts and budgets tables hold,
+// and that what the REST layer takes is exactly what the budgets table holds,
 // through create, read, update and delete.
 func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 	for i, shape := range supportedBudgetShapes() {
@@ -561,7 +568,7 @@ func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 
 			name := fmt.Sprintf("shape-%02d", i)
 			request := map[string]any{
-				"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+				"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget",
 				"metadata": map[string]any{"name": name}, "spec": shape.spec,
 			}
 			body, err := json.Marshal(request)
@@ -572,16 +579,13 @@ func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 			created, err := svc.Create(CreateParams{Body: body})
 			require.NoError(t, err)
 
-			// The artifacts row carries the kind's identity and state; the budgets row the spec.
+			// The budgets row carries its identity, its origin and the whole budget.
 			row, configuration, ok := readRows(t, raw, created.UUID)
 			require.True(t, ok)
-			assert.Equal(t, "Budget", row.kind)
 			assert.Equal(t, name, row.handle)
-			assert.Equal(t, name, row.displayName)
-			assert.Equal(t, "v1", row.version)
-			assert.Equal(t, "deployed", row.desiredState)
 			assert.Equal(t, "gateway_api", row.origin)
-			assert.False(t, row.cpSyncStatus.Valid, "a gateway budget is not marked for control-plane sync")
+			assert.Equal(t, "1.0", row.dataVersion)
+			assert.False(t, row.cpUpdatedAt.Valid, "a gateway budget has no control-plane change time")
 			var stored map[string]any
 			require.NoError(t, json.Unmarshal([]byte(configuration), &stored))
 			assert.Equal(t, want, normalise(t, stored["spec"]), "budgets.configuration spec")
@@ -609,10 +613,10 @@ func TestBudgetShapes_RoundTripThroughStorage(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(configuration), &stored))
 			assert.Equal(t, normalise(t, updated), normalise(t, stored["spec"]), "budgets.configuration after update")
 
-			// Delete removes both rows.
+			// Delete removes the row.
 			require.NoError(t, svc.Delete(name, "", nil))
 			_, _, ok = readRows(t, raw, created.UUID)
-			assert.False(t, ok, "artifacts row still there after delete")
+			assert.False(t, ok, "budgets row still there after delete")
 		})
 	}
 }
@@ -674,7 +678,7 @@ func TestBudgetShapes_RejectsUnsupported(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, db := newTestService(t)
 			body, err := json.Marshal(map[string]any{
-				"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+				"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget",
 				"metadata": map[string]any{"name": "rejected"}, "spec": tc.spec,
 			})
 			require.NoError(t, err)
@@ -689,7 +693,7 @@ func TestBudgetShapes_RejectsUnsupported(t *testing.T) {
 			}
 			assert.Contains(t, fields, tc.field, "errors: %v", invalid.Errors)
 			assertGenericErrors(t, invalid.Errors)
-			stored, err := db.GetAllConfigsByKind(models.KindBudget)
+			stored, err := db.GetAllBudgets()
 			require.NoError(t, err)
 			assert.Empty(t, stored, "a rejected budget was stored")
 		})
@@ -700,7 +704,7 @@ func TestBudgetShapes_KeepsLabelsAndChecksTheirKeys(t *testing.T) {
 	svc, _ := newTestService(t)
 	body := func(name string, labels []any) []byte {
 		b, err := json.Marshal(map[string]any{
-			"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+			"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget",
 			"metadata": map[string]any{"name": name, "labels": labels},
 			"spec":     map[string]any{"limit": limit("10", "day", "block")},
 		})
@@ -853,20 +857,26 @@ func TestCreate_RejectsAnInvalidArtifactID(t *testing.T) {
 	require.True(t, errors.As(err, &invalid), "got %v", err)
 }
 
-func TestCreate_ArtifactIDOfAnotherArtifactConflictsOnTheID(t *testing.T) {
+// A budget is not an artifact: its artifact-id annotation must be free among budgets only.
+func TestCreate_ArtifactIDIsUniqueAmongBudgets(t *testing.T) {
 	svc, db := newTestService(t)
 	seedLLMProvider(t, db, "other-provider")
-	stored, err := db.GetConfigByKindAndHandle(models.KindLlmProvider, "other-provider")
+	provider, err := db.GetConfigByKindAndHandle(models.KindLlmProvider, "other-provider")
 	require.NoError(t, err)
-	other := stored.UUID
+	annotated := func(name string) []byte {
+		return []byte(strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
+			`"metadata": {"name": "`+name+`", "annotations": {"gateway.api-platform.wso2.com/artifact-id": "`+provider.UUID+`"}}`, 1))
+	}
 
-	body := strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
-		`"metadata": {"name": "research-team-monthly", "annotations": {"gateway.api-platform.wso2.com/artifact-id": "`+other+`"}}`, 1)
-	_, err = svc.Create(CreateParams{Body: []byte(body)})
+	created, err := svc.Create(CreateParams{Body: annotated("research-team-monthly")})
+	require.NoError(t, err)
+	assert.Equal(t, provider.UUID, created.UUID)
+
+	_, err = svc.Create(CreateParams{Body: annotated("second-budget")})
 	require.Error(t, err)
 	assert.True(t, storage.IsConflictError(err), "got %v", err)
 	assert.Contains(t, err.Error(), "artifact ID")
-	assert.Contains(t, err.Error(), `"other-provider"`)
+	assert.Contains(t, err.Error(), `"research-team-monthly"`)
 	assert.NotContains(t, err.Error(), "a budget named")
 }
 
@@ -882,7 +892,7 @@ func TestGatewayBudget_IsNeverMarkedForControlPlaneSync(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, updated.CPSyncStatus)
 
-	stored, err := db.GetConfig(created.UUID)
+	stored, err := db.GetBudget(created.UUID)
 	require.NoError(t, err)
 	assert.Empty(t, stored.CPSyncStatus)
 }
@@ -901,7 +911,7 @@ func TestApplyControlPlaneBudget_CreatesUpdatesAndIgnoresOlder(t *testing.T) {
 	t0 := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 
 	require.NoError(t, svc.ApplyControlPlaneBudget(controlPlaneBudget(t, id, t0, "500.00"), "c1", nil))
-	stored, err := db.GetConfig(id)
+	stored, err := db.GetBudget(id)
 	require.NoError(t, err)
 	assert.Equal(t, models.OriginControlPlane, stored.Origin)
 	assert.Equal(t, "cp-research-monthly", stored.Handle)
@@ -910,18 +920,37 @@ func TestApplyControlPlaneBudget_CreatesUpdatesAndIgnoresOlder(t *testing.T) {
 	assert.Empty(t, stored.CPSyncStatus, "nothing is marked for control-plane sync")
 
 	require.NoError(t, svc.ApplyControlPlaneBudget(controlPlaneBudget(t, id, t0.Add(time.Minute), "750.00"), "c2", nil))
-	stored, err = db.GetConfig(id)
+	stored, err = db.GetBudget(id)
 	require.NoError(t, err)
 	assert.Equal(t, "750.00", stored.Configuration.(api.BudgetRequest).Spec.Limit.Amount)
 
 	require.NoError(t, svc.ApplyControlPlaneBudget(controlPlaneBudget(t, id, t0, "1.00"), "late", nil))
-	stored, err = db.GetConfig(id)
+	stored, err = db.GetBudget(id)
 	require.NoError(t, err)
 	assert.Equal(t, "750.00", stored.Configuration.(api.BudgetRequest).Spec.Limit.Amount, "an older copy is ignored")
 
 	ids, err := svc.ControlPlaneBudgetIDs()
 	require.NoError(t, err)
 	assert.Equal(t, []string{id}, ids)
+}
+
+// The control plane sends the gateway's own document: one with another version or with a
+// control-plane field is not applied.
+func TestApplyControlPlaneBudget_RefusesTheControlPlanesDocument(t *testing.T) {
+	svc, _ := newTestService(t)
+	for _, body := range []string{
+		`{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"a"},"spec":{"limit":{"amount":"1.00","period":"day","action":"block"}}}`,
+		`{"apiVersion":"gateway.choreolabs.com/v1","kind":"Budget","metadata":{"name":"a"},"spec":{"displayName":"A","limit":{"amount":"1.00","period":"day","action":"block"}}}`,
+	} {
+		err := svc.ApplyControlPlaneBudget(utils.ControlPlaneBudget{
+			BudgetID: "0193f1c2-0000-7000-8000-0000000000c1", UpdatedAt: time.Now(), Budget: json.RawMessage(body),
+		}, "c", nil)
+		var invalid *ValidationError
+		assert.ErrorAs(t, err, &invalid, body)
+	}
+	stored, err := svc.ControlPlaneBudgetIDs()
+	require.NoError(t, err)
+	assert.Empty(t, stored)
 }
 
 func TestApplyControlPlaneBudget_LeavesTheGatewaysOwnBudgetsAlone(t *testing.T) {
@@ -936,7 +965,7 @@ func TestApplyControlPlaneBudget_LeavesTheGatewaysOwnBudgetsAlone(t *testing.T) 
 	assert.True(t, storage.IsConflictError(err), "the ID is the gateway's own budget: %v", err)
 
 	require.NoError(t, svc.DeleteControlPlaneBudget(own.UUID, "c", nil))
-	_, err = db.GetConfig(own.UUID)
+	_, err = db.GetBudget(own.UUID)
 	assert.NoError(t, err, "a control-plane delete never removes the gateway's own budget")
 	ids, err := svc.ControlPlaneBudgetIDs()
 	require.NoError(t, err)
@@ -948,7 +977,7 @@ func TestDeleteControlPlaneBudget(t *testing.T) {
 	id := "0193f1c2-0000-7000-8000-0000000000b3"
 	require.NoError(t, svc.ApplyControlPlaneBudget(controlPlaneBudget(t, id, time.Now(), "500.00"), "c", nil))
 	require.NoError(t, svc.DeleteControlPlaneBudget(id, "c", nil))
-	_, err := db.GetConfig(id)
+	_, err := db.GetBudget(id)
 	assert.True(t, storage.IsNotFoundError(err))
 	require.NoError(t, svc.DeleteControlPlaneBudget(id, "c", nil), "an unknown ID is ignored")
 }
@@ -1003,12 +1032,13 @@ func TestDelete_KeepsSpendForABudgetMadeAgain(t *testing.T) {
 }
 
 // budgetKeyField is where the API says a budget key is at fault.
-const budgetKeyField = "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
+const budgetKeyField = "spec.budgetKey"
 
-// withBudgetKey is validBudget, under the given name, annotated with a budget key.
+// withBudgetKey is validBudget, under the given name, with a budget key in its spec.
 func withBudgetKey(name, key string) string {
-	return strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
-		fmt.Sprintf(`"metadata": {"name": %q, "annotations": {"gateway.api-platform.choreolabs.com/budget-key": %q}}`, name, key), 1)
+	body := strings.Replace(validBudget, `"metadata": {"name": "research-team-monthly"}`,
+		fmt.Sprintf(`"metadata": {"name": %q}`, name), 1)
+	return strings.Replace(body, `"spec": {`, fmt.Sprintf(`"spec": {"budgetKey": %q, `, key), 1)
 }
 
 func named(name string) string {
@@ -1151,7 +1181,7 @@ func TestCreate_SendsTheUsageOfItsKeyAgain(t *testing.T) {
 
 func TestCreate_ReadsTheBodyAsItsContentTypeSays(t *testing.T) {
 	svc, _ := newTestService(t)
-	yamlBody := "apiVersion: gateway.api-platform.choreolabs.com/v1\nkind: Budget\nmetadata: [\n"
+	yamlBody := "apiVersion: gateway.choreolabs.com/v1\nkind: Budget\nmetadata: [\n"
 
 	_, err := svc.Create(CreateParams{Body: []byte(yamlBody), ContentType: "application/json"})
 	var parseErr *ParseError
@@ -1165,7 +1195,7 @@ func TestBudgetShapes_AcceptsSeveralFiltersOfOneType(t *testing.T) {
 	svc, db := newTestService(t)
 	seedLLMProvider(t, db, "anthropic")
 	body, err := json.Marshal(map[string]any{
-		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+		"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget",
 		"metadata": map[string]any{"name": "two-projects"},
 		"spec": map[string]any{
 			"limit": limit("10", "day", "block"),

@@ -32,10 +32,9 @@ import (
 	"github.com/wso2/api-platform/gateway/common/counterproto"
 	"github.com/wso2/api-platform/gateway/common/counterstore"
 	"github.com/wso2/api-platform/gateway/common/counterstore/storetest"
-	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
 )
 
-var testRetry = config.CountersRedisRetryConfig{InitialDuration: time.Second, ProgressionFactor: 2, MaxDuration: 5 * time.Second}
+var testRetry = counterstore.RetryConfig{InitialDuration: time.Second, ProgressionFactor: 2, MaxDuration: 5 * time.Second}
 
 var spendKey = counterproto.Key{Namespace: "budget", ID: "project-x-monthly", Window: november.Unix()}
 

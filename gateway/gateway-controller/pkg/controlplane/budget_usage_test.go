@@ -30,7 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/api-platform/common/budgetspend"
-	"github.com/wso2/api-platform/common/constants"
 	"github.com/wso2/api-platform/gateway/common/counterproto"
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
@@ -229,7 +228,7 @@ func monthlyBudget(name, key string) *models.StoredConfig {
 		Spec:     api.BudgetSpec{Limit: api.BudgetLimit{Period: api.BudgetLimitPeriodMonth}},
 	}
 	if key != "" {
-		req.Metadata.Annotations = &map[string]string{constants.AnnotationBudgetKey: key}
+		req.Spec.BudgetKey = &key
 	}
 	return &models.StoredConfig{Kind: models.KindBudget, Handle: name, SourceConfiguration: req}
 }

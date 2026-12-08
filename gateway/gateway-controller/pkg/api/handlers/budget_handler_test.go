@@ -50,7 +50,7 @@ import (
 )
 
 const testBudgetBody = `{
-  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
+  "apiVersion": "gateway.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": {"name": "research-team-monthly"},
   "spec": {
@@ -70,11 +70,11 @@ func newBudgetTestServer(t *testing.T) *APIServer {
 	}, logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	publisher := utils.NewBudgetPublisher(db, newTestLazyResourceManager())
+	publisher := utils.NewBudgetPublisher(db.(storage.BudgetStore), newTestLazyResourceManager())
 	return &APIServer{
 		db: db, logger: logger, store: storage.NewConfigStore(),
 		budgetPublisher: publisher, budgetsEnabled: true,
-		budgetService: budget.NewService(db, publisher, &mockEventHub{}, "test-gateway", logger),
+		budgetService: budget.NewService(db.(budget.Store), publisher, &mockEventHub{}, "test-gateway", logger),
 	}
 }
 
@@ -83,7 +83,7 @@ func newBudgetTestServer(t *testing.T) *APIServer {
 func TestBudgetAPIAnswers404WhenBudgetsAreDisabled(t *testing.T) {
 	server := newBudgetTestServer(t)
 	server.budgetsEnabled = false
-	rec := postBudget(server, `{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":"x"},"spec":{"limit":{"amount":"1","period":"day","action":"allow"}}}`)
+	rec := postBudget(server, `{"apiVersion":"gateway.choreolabs.com/v1","kind":"Budget","metadata":{"name":"x"},"spec":{"limit":{"amount":"1","period":"day","action":"allow"}}}`)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Contains(t, rec.Body.String(), budget.MsgNotEnabled)
 
@@ -235,21 +235,25 @@ func TestConfigDumpHasNoBudgetsWhenBudgetsAreOff(t *testing.T) {
 // budgetReadSpy counts the reads of budgets from the database.
 type budgetReadSpy struct {
 	storage.Storage
+	storage.BudgetStore
 	reads atomic.Int32
 }
 
-func (s *budgetReadSpy) GetAllConfigsByKind(kind string) ([]*models.StoredConfig, error) {
-	if kind == string(models.KindBudget) {
-		s.reads.Add(1)
-	}
-	return s.Storage.GetAllConfigsByKind(kind)
+func (s *budgetReadSpy) GetAllBudgets() ([]*models.StoredConfig, error) {
+	s.reads.Add(1)
+	return s.BudgetStore.GetAllBudgets()
+}
+
+func (s *budgetReadSpy) GetBudgetByHandle(handle string) (*models.StoredConfig, error) {
+	s.reads.Add(1)
+	return s.BudgetStore.GetBudgetByHandle(handle)
 }
 
 // With budgets off nothing reads a budget from the database: not the list, the create, nor the
 // config dump. The same calls with budgets on do, which is the positive control.
 func TestNoBudgetIsReadFromTheDatabaseWhenBudgetsAreOff(t *testing.T) {
 	server := newBudgetTestServer(t)
-	spy := &budgetReadSpy{Storage: server.db}
+	spy := &budgetReadSpy{Storage: server.db, BudgetStore: server.db.(storage.BudgetStore)}
 	publisher := utils.NewBudgetPublisher(spy, newTestLazyResourceManager())
 	server.db = spy
 	server.budgetPublisher = publisher
@@ -378,56 +382,60 @@ func TestBudgetSpendIsShownAndKeptOnDelete(t *testing.T) {
 		"each time it is made, its usage is sent again")
 }
 
-// The control plane's Budget carries displayName, description and warnings; the gateway
-// takes the same Budget, JSON or YAML, and drops them without checking them.
-func TestCreateBudget_IgnoresControlPlaneOnlyFields(t *testing.T) {
+// The gateway has no use for the control plane's displayName, description and warnings, so a
+// Budget carrying one is refused like any unknown field, JSON or YAML, and nothing is stored.
+func TestCreateBudget_RefusesControlPlaneFields(t *testing.T) {
 	server := newBudgetTestServer(t)
-	jsonBody := `{
-  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
-  "kind": "Budget",
-  "metadata": {"name": "cp-fields-json"},
-  "spec": {
-    "displayName": "Research monthly",
-    "description": "Research team's OpenAI spend",
-    "limit": {"amount": "500.00", "period": "month", "action": "block"},
-    "warnings": {"thresholds": [80, 250], "channels": ["finance-webhook", ""]}
-  }
-}`
-	yamlBody := `apiVersion: gateway.api-platform.choreolabs.com/v1
+	const limit = `"limit": {"amount": "500.00", "period": "month", "action": "block"}`
+	jsonBody := func(field, value string) string {
+		return `{"apiVersion": "gateway.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": "cp-fields"}, ` +
+			`"spec": {"` + field + `": ` + value + `, ` + limit + `}}`
+	}
+	yamlBody := `apiVersion: gateway.choreolabs.com/v1
 kind: Budget
 metadata:
-  name: cp-fields-yaml
+  name: cp-fields
 spec:
-  displayName: Research monthly
-  description: Research team's OpenAI spend
+  warnings:
+    thresholds: [80]
   limit:
     amount: "500.00"
     period: month
     action: block
-  warnings:
-    thresholds: [80, 100]
-    channels: [finance-webhook]
 `
 	for name, tc := range map[string]struct{ body, contentType string }{
-		"cp-fields-json": {jsonBody, "application/json"},
-		"cp-fields-yaml": {yamlBody, "application/yaml"},
+		"displayName": {jsonBody("displayName", `"Research monthly"`), "application/json"},
+		"description": {jsonBody("description", `"Research spend"`), "application/json"},
+		"warnings":    {jsonBody("warnings", `{"thresholds": [80]}`), "application/json"},
+		"yaml":        {yamlBody, "application/yaml"},
 	} {
-		t.Run(tc.contentType, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/budgets", strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", tc.contentType)
 			rec := httptest.NewRecorder()
 			server.CreateBudget(rec, req)
-			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			message, fields, details := errorBody(t, rec)
+			assert.Equal(t, []string{"spec"}, fields, "%s %v", message, details)
 
 			get := httptest.NewRecorder()
-			server.GetBudget(get, httptest.NewRequest(http.MethodGet, "/budgets/"+name, nil), name)
-			require.Equal(t, http.StatusOK, get.Code, get.Body.String())
-			for _, body := range []string{rec.Body.String(), get.Body.String()} {
-				assert.NotContains(t, body, `"displayName"`)
-				assert.NotContains(t, body, `"description"`)
-				assert.NotContains(t, body, `"warnings"`)
-			}
+			server.GetBudget(get, httptest.NewRequest(http.MethodGet, "/budgets/cp-fields", nil), "cp-fields")
+			assert.Equal(t, http.StatusNotFound, get.Code, "nothing is stored")
 		})
+	}
+}
+
+func TestCreateBudget_RefusesAnotherAPIVersion(t *testing.T) {
+	server := newBudgetTestServer(t)
+	for _, version := range []string{"gateway.api-platform.wso2.com/v1", "ai-control-plane.choreolabs.com/v1"} {
+		req := httptest.NewRequest(http.MethodPost, "/budgets", strings.NewReader(`{"apiVersion": "`+version+
+			`", "kind": "Budget", "metadata": {"name": "other-version"}, "spec": {"limit": {"amount": "1.00", "period": "day", "action": "block"}}}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.CreateBudget(rec, req)
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		_, fields, _ := errorBody(t, rec)
+		assert.Equal(t, []string{"apiVersion"}, fields, version)
 	}
 }
 
@@ -475,15 +483,15 @@ func TestBudgetAPIErrorsAreGeneric(t *testing.T) {
 	check("unknown budget", budgetRequest(server, http.MethodGet, "missing", ""), http.StatusNotFound)
 	assert.Equal(t, []string{"metadata.name"}, check("taken name", postBudget(server, testBudgetBody), http.StatusConflict))
 	check("not a document", postBudget(server, "{not json"), http.StatusBadRequest)
-	const keyField = "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
-	keyed := strings.Replace(testBudgetBody, `"research-team-monthly"`,
-		`"keyed", "annotations": {"gateway.api-platform.choreolabs.com/budget-key": "research-team-monthly"}`, 1)
+	const keyField = "spec.budgetKey"
+	keyed := strings.Replace(strings.Replace(testBudgetBody, `"research-team-monthly"`, `"keyed"`, 1),
+		`"spec": {`, `"spec": {"budgetKey": "research-team-monthly", `, 1)
 	taken := postBudget(server, keyed)
 	assert.Equal(t, []string{keyField}, check("taken key", taken, http.StatusConflict))
 	_, _, details := errorBody(t, taken)
 	assert.Equal(t, []string{budget.MsgKeyInUse}, details)
 	assert.Equal(t, []string{keyField}, check("bad key",
-		postBudget(server, strings.Replace(keyed, `"research-team-monthly"}`, `"a b"}`, 1)), http.StatusBadRequest))
+		postBudget(server, strings.Replace(keyed, `"budgetKey": "research-team-monthly"`, `"budgetKey": "a b"`, 1)), http.StatusBadRequest))
 	assert.Equal(t, []string{"metadata.name"}, check("name is not the path's",
 		budgetRequest(server, http.MethodPut, "other-name", testBudgetBody), http.StatusBadRequest))
 

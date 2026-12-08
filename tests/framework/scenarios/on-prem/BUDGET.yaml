@@ -297,7 +297,7 @@ scenarios:
         - feature: suites/it/features/gateway/core/budget_ha.feature
           scenario: "A budget used up through one controller's runtime is lifted by an edit through the other"
   - id: BUDGET-029
-    title: "A Budget copied from the control plane, with spec.displayName, spec.description and spec.warnings, is created on the gateway, and those fields are neither stored nor returned."
+    title: "A Budget with the control plane's spec.displayName, spec.description or spec.warnings is refused with 400 and not stored; the same Budget without them is created."
     priority: P2
     ui:
       status: exempt
@@ -306,7 +306,7 @@ scenarios:
       status: automated
       refs:
         - feature: suites/it/features/gateway/core/budget_management.feature
-          scenario: "A Budget copied from the control plane keeps its control-plane-only fields out of the gateway"
+          scenario: "A Budget carrying the control plane's fields is refused and nothing is stored"
   - id: BUDGET-030
     title: "A Budget with two llmProvider filters counts the traffic of both providers as one total: spending through one refuses the other too, and a third provider is not covered."
     priority: P2
@@ -341,7 +341,7 @@ scenarios:
         - feature: suites/it/features/gateway/core/budget_management.feature
           scenario: "A used-up budget made again with a new budget key starts from nothing"
   - id: BUDGET-033
-    title: "A budget whose budget key is already in use is refused with 409, and a key of the wrong form with 400, both at the budget-key annotation."
+    title: "A budget whose budget key is already in use is refused with 409, and a key of the wrong form with 400, both at spec.budgetKey."
     priority: P2
     ui:
       status: exempt

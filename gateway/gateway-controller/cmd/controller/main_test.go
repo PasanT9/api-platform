@@ -1021,7 +1021,6 @@ func TestNewAuthentication(t *testing.T) {
 func TestNoCounterStoreWhenBudgetsAndCostTrackingAreOff(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := &config.Config{}
-	cfg.Counters.Retention = time.Hour
 
 	store, costStore, inRedis, memory := newCounterStore(cfg, log)
 	assert.Nil(t, store)
@@ -1078,7 +1077,6 @@ func TestCounterStoreFollowsTheTwoSwitches(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, redis=%v", c.name, withRedis), func(t *testing.T) {
 				anyOn := c.budgets || c.tracking
 				cfg := &config.Config{}
-				cfg.Counters.Retention = time.Hour
 				cfg.AICostManagement.Budgets.Enabled = c.budgets
 				cfg.AICostManagement.Tracking.Enabled = c.tracking
 				var connections func() int32
@@ -1088,9 +1086,6 @@ func TestCounterStoreFollowsTheTwoSwitches(t *testing.T) {
 					cfg.Counters.Redis = counterstore.DefaultConfig()
 					cfg.Counters.Redis.Enabled = true
 					cfg.Counters.Redis.Address = address
-					cfg.Counters.Redis.DialTimeout = 200 * time.Millisecond
-					// One attempt in the test: the next is a minute away.
-					cfg.Counters.Redis.Retry = counterstore.RetryConfig{InitialDuration: time.Minute, ProgressionFactor: 1, MaxDuration: time.Minute}
 				}
 
 				store, costStore, inRedis, memory := newCounterStore(cfg, log)

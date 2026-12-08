@@ -27,7 +27,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/api-platform/common/constants"
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/lazyresourcexds"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
@@ -40,17 +39,11 @@ type fakeBudgetRows struct {
 	listErr error
 }
 
-func (f *fakeBudgetRows) GetAllConfigsByKind(kind string) ([]*models.StoredConfig, error) {
+func (f *fakeBudgetRows) GetAllBudgets() ([]*models.StoredConfig, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
-	var out []*models.StoredConfig
-	for _, row := range f.rows {
-		if row.Kind == kind {
-			out = append(out, row)
-		}
-	}
-	return out, nil
+	return f.rows, nil
 }
 
 func newTestBudgetPublisher(t *testing.T, rows *fakeBudgetRows) (*BudgetPublisher, *lazyresourcexds.LazyResourceStateManager) {
@@ -70,7 +63,7 @@ func budgetRow(name, amount string, status api.BudgetSpecStatus) *models.StoredC
 		Expression: func() *string { e := `request.Auth.Claims["sub"]`; return &e }(),
 	}
 	budget := api.BudgetRequest{
-		ApiVersion: api.BudgetRequestApiVersionGatewayApiPlatformChoreolabsComv1,
+		ApiVersion: api.BudgetRequestApiVersionGatewayChoreolabsComv1,
 		Kind:       api.BudgetRequestKindBudget,
 		Metadata:   api.BudgetMetadata{Name: name},
 		Spec: api.BudgetSpec{
@@ -120,7 +113,8 @@ func TestBudgetPublisher_PublishesActiveBudgets(t *testing.T) {
 func TestBudgetPublisher_PublishesTheBudgetKey(t *testing.T) {
 	row := budgetRow("research-monthly", "500.00", api.BudgetSpecStatusActive)
 	budget := row.SourceConfiguration.(api.BudgetRequest)
-	budget.Metadata.Annotations = &map[string]string{constants.AnnotationBudgetKey: "research-2027"}
+	key := "research-2027"
+	budget.Spec.BudgetKey = &key
 	row.Configuration, row.SourceConfiguration = budget, budget
 	publisher, manager := newTestBudgetPublisher(t, &fakeBudgetRows{rows: []*models.StoredConfig{row}})
 

@@ -115,6 +115,7 @@ Feature: Budgets and backend failures
     Then the JSON response field "code" should be "900806"
     And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
     And the response header "Retry-After" should exist
+    And the response header "x-should-retry" should be "false"
     # Only the two successes were charged, and no failure counted as unpriced.
     # The controller learns the spend on the next sync, so the read waits for it.
     When I send a "GET" request to the "gateway-controller" service at "/budgets/${CTX:budgetName}" until the JSON field "status.currentPeriod.spent" is "0.00175"

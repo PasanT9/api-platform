@@ -546,8 +546,8 @@ Feature: Budget management
       """
     Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
 
-  @BUDGET-029
-  Scenario: A Budget copied from the control plane keeps its control-plane-only fields out of the gateway
+  @BUDGET-029 @type:negative
+  Scenario: A Budget carrying the control plane's fields is refused and nothing is stored
     Given I generate a unique resource name from "bgt-cp-fields" and store it as "budgetName"
     When I create Budget from "resources/templates/budget.yaml" with values:
       | apiVersion       | ${CTX:budgetSpecVersion} |
@@ -558,15 +558,18 @@ Feature: Budget management
       | spec.displayName | Research monthly          |
       | spec.description | Research team's LLM spend |
       | spec.warnings    | {"thresholds":[80,100],"channels":["finance-webhook"]} |
-    Then the response status code should be 201
-    And the JSON response field "spec.displayName" should not exist
-    And the JSON response field "spec.description" should not exist
-    And the JSON response field "spec.warnings" should not exist
+    Then the response status code should be 400
+    And the JSON response field "errors[0].field" should be "spec"
     When I send a "GET" request to the "gateway-controller" service at "/budgets/${CTX:budgetName}"
-    Then the response status code should be 200
-    And the JSON response field "spec.displayName" should not exist
-    And the JSON response field "spec.description" should not exist
-    And the JSON response field "spec.warnings" should not exist
+    Then the response status code should be 404
+
+    When I create Budget from "resources/templates/budget.yaml" with values:
+      | apiVersion       | ${CTX:budgetSpecVersion} |
+      | name             | ${CTX:budgetName}         |
+      | amount           | "100.00"                  |
+      | period           | month                     |
+      | action           | allow                     |
+    Then the response status code should be 201
     When I delete the Budget "${CTX:budgetName}"
     Then the response status code should be 200
 
@@ -780,7 +783,7 @@ Feature: Budget management
       | action              | block                     |
       | spec.filters        | [{"type":"llmProvider","id":"${CTX:providerName}"}] |
       | spec.limit.blockAt  | 1                         |
-      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"${CTX:budgetName}-2"} |
+      | spec.budgetKey      | ${CTX:budgetName}-2 |
     Then the response status code should be 201
     When I send a "GET" request to the "policy-engine" service at "/config_dump" until lazy resource "${CTX:budgetName}" of type "Budget" is present
     Then the response status code should be 200
@@ -802,7 +805,7 @@ Feature: Budget management
       | amount               | "10"                     |
       | period               | day                      |
       | action               | block                    |
-      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"${CTX:firstName}-key"} |
+      | spec.budgetKey      | ${CTX:firstName}-key |
     Then the response status code should be 201
 
     When I create Budget from "resources/templates/budget.yaml" with values:
@@ -811,9 +814,9 @@ Feature: Budget management
       | amount               | "10"                     |
       | period               | day                      |
       | action               | block                    |
-      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"${CTX:firstName}-key"} |
+      | spec.budgetKey      | ${CTX:firstName}-key |
     Then the response status code should be 409
-    And the JSON response field "errors[0].field" should be "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
+    And the JSON response field "errors[0].field" should be "spec.budgetKey"
     And the JSON response field "errors[0].message" should be "Budget key is already in use"
 
     When I create Budget from "resources/templates/budget.yaml" with values:
@@ -822,7 +825,7 @@ Feature: Budget management
       | amount               | "10"                     |
       | period               | day                      |
       | action               | block                    |
-      | metadata.annotations | {"gateway.api-platform.choreolabs.com/budget-key":"not a key"} |
+      | spec.budgetKey      | not a key |
     Then the response status code should be 400
-    And the JSON response field "errors[0].field" should be "metadata.annotations.gateway.api-platform.choreolabs.com/budget-key"
+    And the JSON response field "errors[0].field" should be "spec.budgetKey"
     And the JSON response field "errors[0].message" should be "Budget key is invalid"

@@ -96,6 +96,7 @@ Feature: Budgets and fault policies
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
     Then the response header "Retry-After" should exist
+    And the response header "x-should-retry" should be "false"
     And the response header "x-fault-handled" should be "yes"
     And the response header "x-error-code" should be "900806"
     And the response should be valid JSON

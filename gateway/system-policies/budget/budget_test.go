@@ -193,6 +193,10 @@ func TestBlockBudgetRefusesAtItsBlockPoint(t *testing.T) {
 	if got := refused.Headers["Retry-After"]; got != "43200" {
 		t.Fatalf("Retry-After %q, want 43200 (12 hours)", got)
 	}
+	// LLM client libraries honour this: without it some wait out Retry-After, hours here.
+	if got := refused.Headers["x-should-retry"]; got != "false" {
+		t.Fatalf("x-should-retry %q, want false", got)
+	}
 
 	// Another provider is not covered.
 	if refused := send(t, p, call{provider: "anthropic", subject: "alice"}, ""); refused != nil {

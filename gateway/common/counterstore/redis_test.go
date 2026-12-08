@@ -78,7 +78,7 @@ func targets(t *testing.T) map[string]func(*testing.T) target {
 			ctx := context.Background()
 			prefix := fmt.Sprintf("{apip-test-%d}:", time.Now().UnixNano())
 			open := func() *counterstore.Redis {
-				store, err := counterstore.NewRedis(counterstore.Config{Address: addr, KeyPrefix: prefix, DialTimeout: time.Second}, time.Hour)
+				store, err := counterstore.NewRedis(counterstore.Config{Address: addr, KeyPrefix: prefix}, time.Hour)
 				if err != nil {
 					t.Fatal(err)
 				}

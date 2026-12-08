@@ -60,7 +60,7 @@ Feature: Budgets on an agent's LLM proxy
       | version              | ${CTX:proxyVersion}       |
       | context              | ${CTX:proxyContext}       |
       | provider.id          | ${CTX:providerName}       |
-      | metadata.annotations | {"gateway.api-platform.wso2.com/project-id":"api-platform","gateway.api-platform.choreolabs.com/agent-id":"support-agent"} |
+      | metadata.annotations | {"gateway.api-platform.wso2.com/project-id":"api-platform","gateway.choreolabs.com/agent-id":"support-agent"} |
       | spec.policies        | [{"name":"api-key-auth","version":"v1","paths":[{"path":"/*","methods":["*"],"params":{"key":"API-Key","in":"header"}}]}] |
     Then the response status code should be 201
     When I send a "POST" request to the "gateway-controller" service at "/llm-proxies/${CTX:proxyName}/api-keys" with body:

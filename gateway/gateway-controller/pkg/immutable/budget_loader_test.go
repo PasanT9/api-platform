@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/utils"
 )
 
-const budgetArtifact = `apiVersion: gateway.api-platform.choreolabs.com/v1
+const budgetArtifact = `apiVersion: gateway.choreolabs.com/v1
 kind: Budget
 metadata:
   name: org-daily
@@ -51,11 +51,11 @@ func TestLoadArtifacts_AppliesBudget(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := storage.NewLazyResourceStore(logger)
 	resources := lazyresourcexds.NewLazyResourceStateManager(store, lazyresourcexds.NewLazyResourceSnapshotManager(store, logger), logger)
-	gw.SetBudgetService(budget.NewService(db, utils.NewBudgetPublisher(db, resources), discardEventHub{}, "test-gateway", logger))
+	gw.SetBudgetService(budget.NewService(db.(budget.Store), utils.NewBudgetPublisher(db.(storage.BudgetStore), resources), discardEventHub{}, "test-gateway", logger))
 
 	require.NoError(t, gw.LoadArtifacts(logger))
 
-	cfg, err := db.GetConfigByKindAndHandle(models.KindBudget, "org-daily")
+	cfg, err := db.(storage.BudgetStore).GetBudgetByHandle("org-daily")
 	require.NoError(t, err)
 	assert.Equal(t, models.OriginGatewayAPI, cfg.Origin)
 }
@@ -73,7 +73,7 @@ func TestLoadArtifacts_BudgetWithBudgetsDisabledFails(t *testing.T) {
 // A budget the service refuses (here a project listed twice) fails the load and names its file.
 func TestLoadArtifacts_BudgetWithTheSameFilterTwiceFails(t *testing.T) {
 	dir := t.TempDir()
-	writeArtifact(t, dir, "twice.yaml", `apiVersion: gateway.api-platform.choreolabs.com/v1
+	writeArtifact(t, dir, "twice.yaml", `apiVersion: gateway.choreolabs.com/v1
 kind: Budget
 metadata:
   name: twice
@@ -92,7 +92,7 @@ spec:
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := storage.NewLazyResourceStore(logger)
 	resources := lazyresourcexds.NewLazyResourceStateManager(store, lazyresourcexds.NewLazyResourceSnapshotManager(store, logger), logger)
-	gw.SetBudgetService(budget.NewService(db, utils.NewBudgetPublisher(db, resources), discardEventHub{}, "test-gateway", logger))
+	gw.SetBudgetService(budget.NewService(db.(budget.Store), utils.NewBudgetPublisher(db.(storage.BudgetStore), resources), discardEventHub{}, "test-gateway", logger))
 
 	err := gw.LoadArtifacts(logger)
 	require.Error(t, err)
