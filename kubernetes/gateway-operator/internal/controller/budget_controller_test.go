@@ -160,9 +160,18 @@ func TestBudgetDeploy_OmitsWhatTheCRLeavesOut(t *testing.T) {
 	require.NotContains(t, envelope["metadata"].(map[string]interface{}), "labels")
 	spec := envelope["spec"].(map[string]interface{})
 	require.Equal(t, map[string]interface{}{"amount": "0.50", "period": "month", "action": "allow"}, spec["limit"])
-	for _, field := range []string{"filters", "exemptions", "status"} {
+	for _, field := range []string{"budgetKey", "filters", "exemptions", "status"} {
 		require.NotContains(t, spec, field)
 	}
+}
+
+func TestBudgetDeploy_SendsTheBudgetKey(t *testing.T) {
+	cr := onlineShopBudget()
+	cr.Spec.BudgetKey = ptr("research-team-2027")
+	endpoint, seen := fakeManagementAPI(t, false)
+	_, err := (&budgetAdapter{}).Deploy(context.Background(), nil, endpoint, cr, nil)
+	require.NoError(t, err)
+	require.Equal(t, "research-team-2027", budgetEnvelope(t, seen()[1])["spec"].(map[string]interface{})["budgetKey"])
 }
 
 func TestBudgetDeploy_SendsAnInactiveStatus(t *testing.T) {

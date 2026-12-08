@@ -3108,29 +3108,29 @@ func TestLoadConfig_ShippedRouterHealthSectionIsValid(t *testing.T) {
 	assert.Equal(t, ClientList{"127.0.0.1", "::1"}, cfg.Router.Health.AllowedClients)
 }
 
-// [ai_cost_management] holds only the switches; the shared counters budgets and cost
+// [ai_cost] holds only the switches; the shared counters budgets and cost
 // tracking keep their totals in are their own top-level [counters] section, read by the controller and the policy engine.
 func TestLoadConfig_BudgetsAndCountersSections(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	contents := `
-[ai_cost_management.tracking]
+[ai_cost.tracking]
 enabled = true
 
-[ai_cost_management.budgets]
-enabled = '{{ env "APIP_GW_AI_COST_MANAGEMENT_BUDGETS_ENABLED" "false" }}'
+[ai_cost.budgets]
+enabled = '{{ env "APIP_GW_AI_COST_BUDGETS_ENABLED" "false" }}'
 
 [counters.redis]
 enabled = '{{ env "APIP_GW_COUNTERS_REDIS_ENABLED" "false" }}'
 address = "redis:6379"
 `
 	require.NoError(t, os.WriteFile(configPath, []byte(contents), 0o644))
-	t.Setenv("APIP_GW_AI_COST_MANAGEMENT_BUDGETS_ENABLED", "true")
+	t.Setenv("APIP_GW_AI_COST_BUDGETS_ENABLED", "true")
 	t.Setenv("APIP_GW_COUNTERS_REDIS_ENABLED", "true")
 
 	cfg, err := LoadConfig(configPath)
 	require.NoError(t, err)
-	assert.True(t, cfg.AICostManagement.Budgets.Enabled)
-	assert.True(t, cfg.AICostManagement.Tracking.Enabled)
+	assert.True(t, cfg.AICost.Budgets.Enabled)
+	assert.True(t, cfg.AICost.Tracking.Enabled)
 	assert.True(t, cfg.Counters.Redis.Enabled)
 	assert.Equal(t, "redis:6379", cfg.Counters.Redis.Address)
 	assert.Equal(t, "{apip}:", cfg.Counters.Redis.KeyPrefix, "defaults kept")
@@ -3139,7 +3139,7 @@ address = "redis:6379"
 	require.NoError(t, os.WriteFile(empty, nil, 0o644))
 	defaults, err := LoadConfig(empty)
 	require.NoError(t, err)
-	assert.False(t, defaults.AICostManagement.Budgets.Enabled, "budgets are off by default")
-	assert.False(t, defaults.AICostManagement.Tracking.Enabled, "AI cost tracking is off by default")
+	assert.False(t, defaults.AICost.Budgets.Enabled, "budgets are off by default")
+	assert.False(t, defaults.AICost.Tracking.Enabled, "AI cost tracking is off by default")
 	assert.False(t, defaults.Counters.Redis.Enabled, "counters are in memory by default")
 }

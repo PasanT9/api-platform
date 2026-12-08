@@ -1,7 +1,7 @@
 # Budgets on a gateway with two controllers sharing one PostgreSQL database: budgets on,
 # spend counted in Redis (shared by both controllers), and a fast event poll so a budget
 # written through one controller reaches the runtime fed by the other quickly.
-[ai_cost_management.budgets]
+[ai_cost.budgets]
 enabled = true
 
 [counters.redis]

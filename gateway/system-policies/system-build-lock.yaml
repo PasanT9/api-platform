@@ -9,5 +9,5 @@ policies:
     filePath: ./jwks
   - name: wso2_apip_sys_model
     filePath: ./model
-  - name: choreolabs_apip_sys_budget
-    filePath: ./budget
+  - name: choreolabs_apip_sys_ai_cost
+    filePath: ./ai-cost

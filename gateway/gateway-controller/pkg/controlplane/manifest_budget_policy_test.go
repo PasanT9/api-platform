@@ -37,8 +37,8 @@ func TestPushGatewayManifestOnConnect_FiltersBudgetSystemPolicy(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	client.policyDefinitions = map[string]models.PolicyDefinition{
-		constants.BUDGET_SYSTEM_POLICY_NAME: makePolicyDef(constants.BUDGET_SYSTEM_POLICY_NAME, "v1.0.0", "wso2"),
-		"rate-limit":                        makePolicyDef("rate-limit", "v1.0.0", "wso2"),
+		constants.AI_COST_SYSTEM_POLICY_NAME: makePolicyDef(constants.AI_COST_SYSTEM_POLICY_NAME, "v1.0.0", "wso2"),
+		"rate-limit":                         makePolicyDef("rate-limit", "v1.0.0", "wso2"),
 	}
 
 	client.pushGatewayManifestOnConnect(testGatewayID)

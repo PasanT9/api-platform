@@ -86,7 +86,7 @@ func withPricing(t *testing.T, client *Client, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "model_prices.json")
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	client.systemConfig.AICostManagement.Tracking.Enabled = true
+	client.systemConfig.AICost.Tracking.Enabled = true
 	client.systemConfig.PolicyConfigurations = map[string]interface{}{
 		"llm_cost_v1": map[string]interface{}{"pricing_file": path},
 	}
@@ -111,8 +111,8 @@ func TestPricingPush_PostsTheFileAsItIs(t *testing.T) {
 func TestPricingPush_BudgetsAloneAlsoPushIt(t *testing.T) {
 	client, seen := pricingServer(t, http.StatusNoContent)
 	withPricing(t, client, smallCatalog)
-	client.systemConfig.AICostManagement.Tracking.Enabled = false
-	client.systemConfig.AICostManagement.Budgets.Enabled = true
+	client.systemConfig.AICost.Tracking.Enabled = false
+	client.systemConfig.AICost.Budgets.Enabled = true
 
 	client.pushPricingOnConnect(testGatewayID)
 
@@ -122,8 +122,8 @@ func TestPricingPush_BudgetsAloneAlsoPushIt(t *testing.T) {
 func TestPricingPush_NothingWhenTrackingAndBudgetsAreOff(t *testing.T) {
 	client, seen := pricingServer(t, http.StatusNoContent)
 	withPricing(t, client, smallCatalog)
-	client.systemConfig.AICostManagement.Tracking.Enabled = false
-	client.systemConfig.AICostManagement.Budgets.Enabled = false
+	client.systemConfig.AICost.Tracking.Enabled = false
+	client.systemConfig.AICost.Budgets.Enabled = false
 
 	assert.False(t, client.pricingEnabled())
 	client.pushPricingOnConnect(testGatewayID)

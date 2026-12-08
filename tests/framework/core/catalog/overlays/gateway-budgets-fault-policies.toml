@@ -2,7 +2,7 @@
 # and router errors run an API's fault policies instead of its response policies, as in
 # fault-policies-upstream.toml. Together they show budgets still count and refuse correctly when
 # an error never reaches the response phase.
-[ai_cost_management.budgets]
+[ai_cost.budgets]
 enabled = true
 
 [policy_engine.fault_policies]

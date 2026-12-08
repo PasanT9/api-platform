@@ -112,8 +112,8 @@ Feature: Budgets and backend failures
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
-    And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.code" should be "900806"
+    And the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
     And the response header "Retry-After" should exist
     And the response header "x-should-retry" should be "false"
     # Only the two successes were charged, and no failure counted as unpriced.
@@ -207,13 +207,13 @@ Feature: Budgets and backend failures
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
     # The refused provider is only one of the budget's: the others are refused with it.
     When I send a "POST" request to "${CTX:deadContext}/openai/v1/chat-cached" until status 429 with body:
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
+    Then the JSON response field "error.code" should be "900806"
     # The controller learns the spend on the next sync, so the read waits for it.
     When I send a "GET" request to the "gateway-controller" service at "/budgets/${CTX:budgetName}" until the JSON field "status.currentPeriod.spent" is "0.00175"
     Then the response status code should be 200
@@ -291,7 +291,7 @@ Feature: Budgets and backend failures
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
     # The controller learns the spend on the next sync, so the read waits for it.
     When I send a "GET" request to the "gateway-controller" service at "/budgets/${CTX:budgetName}" until the JSON field "status.currentPeriod.spent" is "0.00175"
     Then the response status code should be 200

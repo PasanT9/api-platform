@@ -16,7 +16,7 @@
  * under the License.
  */
 
-package budget
+package aicost
 
 import (
 	"context"
@@ -183,7 +183,13 @@ func TestBlockBudgetRefusesAtItsBlockPoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := refusedBudget{Budget: "team-daily", Limit: "10.00", Period: "day", ResetsAt: "2026-11-12T00:00:00Z"}
-	if body.Code != policy.FaultCodeThrottledCustomPolicy || len(body.Budgets) != 1 || body.Budgets[0] != want {
+	const envelope = `{"error":{"message":"Budget used up. Retry after budget(s) resets.","type":"insufficient_quota",` +
+		`"param":null,"code":"900806","budgets":[{"budget":"team-daily","limit":"10.00","period":"day",` +
+		`"resetsAt":"2026-11-12T00:00:00Z"}]}}`
+	if string(refused.Body) != envelope {
+		t.Fatalf("body %s", refused.Body)
+	}
+	if body.Error.Code != policy.FaultCodeThrottledCustomPolicy || len(body.Error.Budgets) != 1 || body.Error.Budgets[0] != want {
 		t.Fatalf("body %+v", body)
 	}
 	if !refused.IsFault || refused.Fault == nil || refused.Fault.Code != policy.FaultCodeThrottledCustomPolicy ||
@@ -229,11 +235,11 @@ func TestEveryRefusingBudgetIsListedOnceInHandleOrder(t *testing.T) {
 	}
 	var body refusalBody
 	_ = json.Unmarshal(refused.Body, &body)
-	if len(body.Budgets) != 2 || body.Budgets[0].Budget != "a-weekly" || body.Budgets[1].Budget != "z-monthly" {
-		t.Fatalf("budgets %+v", body.Budgets)
+	if len(body.Error.Budgets) != 2 || body.Error.Budgets[0].Budget != "a-weekly" || body.Error.Budgets[1].Budget != "z-monthly" {
+		t.Fatalf("budgets %+v", body.Error.Budgets)
 	}
-	if body.Budgets[0].ResetsAt != "2026-11-16T00:00:00Z" || body.Budgets[1].ResetsAt != "2026-12-01T00:00:00Z" {
-		t.Fatalf("resets %+v", body.Budgets)
+	if body.Error.Budgets[0].ResetsAt != "2026-11-16T00:00:00Z" || body.Error.Budgets[1].ResetsAt != "2026-12-01T00:00:00Z" {
+		t.Fatalf("resets %+v", body.Error.Budgets)
 	}
 	// Retry after the last one resets: 1 Dec 00:00 is 19.5 days away.
 	if got := refused.Headers["Retry-After"]; got != "1684800" {
@@ -541,8 +547,8 @@ func TestAdmittedAndRefusedBudgets(t *testing.T) {
 	if err := json.Unmarshal(refused.Body, &body); err != nil {
 		t.Fatal(err)
 	}
-	if len(body.Budgets) != 1 || body.Budgets[0].Budget != "b-openai" {
-		t.Fatalf("refusal names %+v, want b-openai only", body.Budgets)
+	if len(body.Error.Budgets) != 1 || body.Error.Budgets[0].Budget != "b-openai" {
+		t.Fatalf("refusal names %+v, want b-openai only", body.Error.Budgets)
 	}
 
 	// Another provider: only the budget that covers it.

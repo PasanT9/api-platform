@@ -71,8 +71,8 @@ Feature: Budgets on an LLM provider secured with jwt-auth
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
-    And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.code" should be "900806"
+    And the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
     # Another user has an allowance of their own.
     When I get a JWT token from the mock JWKS server with issuer "http://testbench:3001/token" and claims "sub=bob@choreolabs.com" and store it as "bobToken"

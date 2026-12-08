@@ -192,6 +192,10 @@ blocks:
         tags: "gateway-version>=1.2.0"
         features:
           - features/ai-workspace-gateway/llm/llm_policy_path_specificity.feature
+      - name: llm-openai-compatible-errors
+        tags: "gateway-version>1.2.0"
+        features:
+          - features/ai-workspace-gateway/llm/llm_openai_compatible_errors.feature
       - name: mcp-deploy
         features:
           - features/ai-workspace-gateway/mcp/mcp_deploy.feature
@@ -706,7 +710,7 @@ blocks:
         features:
           - features/ai-workspace-gateway/llm/llm_openai_compatible_errors_disabled.feature
 
-  # Budgets turned on ([ai_cost_management.budgets] enabled), which the other blocks must not see:
+  # Budgets turned on ([ai_cost.budgets] enabled), which the other blocks must not see:
   # with budgets on, LLM routes carry the budget system policy.
   - name: gateway-budgets
     parallel: 1

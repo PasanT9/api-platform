@@ -78,7 +78,7 @@ func newBudgetTestServer(t *testing.T) *APIServer {
 	}
 }
 
-// With budgets off (ai_cost_management.budgets.enabled), the budget API is not there: every
+// With budgets off (ai_cost.budgets.enabled), the budget API is not there: every
 // operation answers 404 and nothing is stored.
 func TestBudgetAPIAnswers404WhenBudgetsAreDisabled(t *testing.T) {
 	server := newBudgetTestServer(t)
@@ -468,7 +468,7 @@ func TestBudgetAPIErrorsAreGeneric(t *testing.T) {
 		budget.MsgKey: true, budget.MsgKeyInUse: true,
 		"Page size is invalid": true, "Offset is invalid": true,
 	}
-	noWording := regexp.MustCompile(`\d|["'` + "`" + `]|\b(?:spec|metadata|limit|offset)\.|ai_cost_management|\bparse|\bCEL\b`)
+	noWording := regexp.MustCompile(`\d|["'` + "`" + `]|\b(?:spec|metadata|limit|offset)\.|ai_cost|\bparse|\bCEL\b`)
 	check := func(label string, rec *httptest.ResponseRecorder, status int) (fields []string) {
 		t.Helper()
 		require.Equal(t, status, rec.Code, label+": "+rec.Body.String())

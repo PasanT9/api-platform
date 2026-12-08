@@ -46,7 +46,7 @@ func TestWithBudgetEnforcement(t *testing.T) {
 	auth := policyenginev1.PolicyInstance{Name: "api-key-auth", Version: "v1"}
 	guardrail := policyenginev1.PolicyInstance{Name: "pii-masking", Version: "v1"}
 	costLimit := policyenginev1.PolicyInstance{Name: "llm-cost-based-ratelimit", Version: "v1"}
-	const budget = "choreolabs_apip_sys_budget@v1"
+	const budget = "choreolabs_apip_sys_ai_cost@v1"
 
 	provider := &models.StoredConfig{Kind: models.KindLlmProvider}
 	oneProviderProxy := &models.StoredConfig{
@@ -122,7 +122,7 @@ func TestBudgetPlacementParameters(t *testing.T) {
 	assert.NotContains(t, params, "project")
 }
 
-// Budgets off (ai_cost_management.budgets.enabled, the default): an LLM route's chain is exactly
+// Budgets off (ai_cost.budgets.enabled, the default): an LLM route's chain is exactly
 // what was configured, with no budget policy and no llm-cost added. On: the budget policy
 // joins it.
 func TestBudgetsAreOnlyPlacedWhenEnabled(t *testing.T) {
@@ -134,13 +134,13 @@ func TestBudgetsAreOnlyPlacedWhenEnabled(t *testing.T) {
 	assert.Equal(t, chain, off.withBudgets(provider, chain))
 
 	cfg := &config.Config{}
-	cfg.AICostManagement.Budgets.Enabled = true
+	cfg.AICost.Budgets.Enabled = true
 	on := NewRestAPITransformer(testRouterCfg(), cfg, defs)
 	var names []string
 	for _, p := range on.withBudgets(provider, chain) {
 		names = append(names, p.Name)
 	}
-	assert.Equal(t, []string{"api-key-auth", "choreolabs_apip_sys_budget", "llm-cost"}, names)
+	assert.Equal(t, []string{"api-key-auth", "choreolabs_apip_sys_ai_cost", "llm-cost"}, names)
 }
 
 // AI cost stats on, budgets off: the policy is placed too, told to count every request.
@@ -148,14 +148,14 @@ func TestCostStatsPlaceThePolicyWithoutBudgets(t *testing.T) {
 	defs := map[string]models.PolicyDefinition{"llm-cost|v1.2.0": {Name: "llm-cost", Version: "v1.2.0"}}
 	provider := &models.StoredConfig{Kind: models.KindLlmProvider}
 	cfg := &config.Config{}
-	cfg.AICostManagement.Tracking.Enabled = true
+	cfg.AICost.Tracking.Enabled = true
 	chain := NewRestAPITransformer(testRouterCfg(), cfg, defs).withBudgets(provider, nil)
 	require.Len(t, chain, 2)
-	assert.Equal(t, "choreolabs_apip_sys_budget", chain[0].Name)
+	assert.Equal(t, "choreolabs_apip_sys_ai_cost", chain[0].Name)
 	assert.Equal(t, true, chain[0].Parameters["costStats"])
 
 	budgetsOnly := &config.Config{}
-	budgetsOnly.AICostManagement.Budgets.Enabled = true
+	budgetsOnly.AICost.Budgets.Enabled = true
 	chain = NewRestAPITransformer(testRouterCfg(), budgetsOnly, defs).withBudgets(provider, nil)
 	assert.NotContains(t, chain[0].Parameters, "costStats", "budgets alone count no costs")
 }
@@ -166,8 +166,8 @@ func TestBudgetsAndCostStatsTogetherPlaceThePolicyOnce(t *testing.T) {
 	defs := map[string]models.PolicyDefinition{"llm-cost|v1.2.0": {Name: "llm-cost", Version: "v1.2.0"}}
 	provider := &models.StoredConfig{Kind: models.KindLlmProvider}
 	cfg := &config.Config{}
-	cfg.AICostManagement.Budgets.Enabled = true
-	cfg.AICostManagement.Tracking.Enabled = true
+	cfg.AICost.Budgets.Enabled = true
+	cfg.AICost.Tracking.Enabled = true
 
 	chain := NewRestAPITransformer(testRouterCfg(), cfg, defs).withBudgets(provider, []policyenginev1.PolicyInstance{{Name: "api-key-auth", Version: "v1"}})
 
@@ -175,7 +175,7 @@ func TestBudgetsAndCostStatsTogetherPlaceThePolicyOnce(t *testing.T) {
 	for _, p := range chain {
 		names = append(names, p.Name)
 	}
-	assert.Equal(t, []string{"api-key-auth", "choreolabs_apip_sys_budget", "llm-cost"}, names)
+	assert.Equal(t, []string{"api-key-auth", "choreolabs_apip_sys_ai_cost", "llm-cost"}, names)
 	assert.Equal(t, true, chain[1].Parameters["costStats"])
 }
 
@@ -199,12 +199,12 @@ func TestAdmittedTokenIsASensitiveValue(t *testing.T) {
 	assert.Equal(t, []string{"resolved-secret"}, off)
 
 	budgets := &config.Config{}
-	budgets.AICostManagement.Budgets.Enabled = true
+	budgets.AICost.Budgets.Enabled = true
 	on, _ := transform(budgets)
 	assert.Equal(t, []string{"resolved-secret", budgetAdmittedToken}, on)
 
 	stats := &config.Config{}
-	stats.AICostManagement.Tracking.Enabled = true
+	stats.AICost.Tracking.Enabled = true
 	on, _ = transform(stats)
 	assert.Equal(t, []string{"resolved-secret", budgetAdmittedToken}, on)
 }

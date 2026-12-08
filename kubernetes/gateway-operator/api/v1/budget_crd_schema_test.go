@@ -122,6 +122,26 @@ func TestBudgetCRDAcceptsEveryAmountThePatternAllows(t *testing.T) {
 	}
 }
 
+// TestBudgetCRDAcceptsBudgetKeys asserts spec.budgetKey is in the schema (an unknown field
+// would be dropped by the API server) and takes what the management API's pattern takes.
+func TestBudgetCRDAcceptsBudgetKeys(t *testing.T) {
+	for _, v := range budgetCRD(t).Spec.Versions {
+		if _, ok := v.Schema.OpenAPIV3Schema.Properties["spec"].Properties["budgetKey"]; !ok {
+			t.Fatalf("%s schema has no spec.budgetKey", v.Name)
+		}
+	}
+	validators := budgetSchemaValidators(t)
+	for _, key := range []string{"a", "research-team-2027", "team_1.v2", strings.Repeat("k", 64)} {
+		obj := budgetWorkedExampleObject(t)
+		obj["spec"].(map[string]interface{})["budgetKey"] = key
+		for version, validator := range validators {
+			if errs := validator.validate(obj); len(errs) > 0 {
+				t.Errorf("%s schema rejected budgetKey %q: %v", version, key, errs.ToAggregate())
+			}
+		}
+	}
+}
+
 // TestBudgetCRDRejectsInvalidSpecs asserts the constraints mirrored from the management
 // API are present in the generated CRD: a marker silently dropped in generation would
 // move the error from `kubectl apply` to a status condition.
@@ -131,6 +151,9 @@ func TestBudgetCRDRejectsInvalidSpecs(t *testing.T) {
 		mutate  func(spec map[string]interface{})
 		wantErr string
 	}{
+		{"budget key empty", func(s map[string]interface{}) { s["budgetKey"] = "" }, "budgetKey"},
+		{"budget key with a slash", func(s map[string]interface{}) { s["budgetKey"] = "team/2027" }, "budgetKey"},
+		{"budget key of 65 characters", func(s map[string]interface{}) { s["budgetKey"] = strings.Repeat("k", 65) }, "budgetKey"},
 		{"limit missing", func(s map[string]interface{}) { delete(s, "limit") }, "limit"},
 		{"amount missing", func(s map[string]interface{}) { delete(budgetLimit2(s), "amount") }, "amount"},
 		{"amount zero", func(s map[string]interface{}) { budgetLimit2(s)["amount"] = "0" }, "amount"},

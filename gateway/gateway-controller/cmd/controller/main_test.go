@@ -1028,7 +1028,7 @@ func TestNoCounterStoreWhenBudgetsAndCostTrackingAreOff(t *testing.T) {
 	assert.Nil(t, inRedis)
 	assert.Nil(t, memory)
 
-	cfg.AICostManagement.Budgets.Enabled = true
+	cfg.AICost.Budgets.Enabled = true
 	store, _, _, memory = newCounterStore(cfg, log)
 	require.NotNil(t, store)
 	assert.NotNil(t, memory)
@@ -1055,8 +1055,8 @@ func redisSpy(t *testing.T) (address string, connections func() int32) {
 	return ln.Addr().String(), count.Load
 }
 
-// The counter store follows the two switches, ai_cost_management.budgets and
-// ai_cost_management.tracking, both off by default. With both off there is no store and,
+// The counter store follows the two switches, ai_cost.budgets and
+// ai_cost.tracking, both off by default. With both off there is no store and,
 // even when [counters.redis] is set up, no connection to Redis. With either on there is a
 // store, in Redis when it is set up and in memory when it is not, and the AI cost counters
 // are kept apart only with cost tracking on. The Redis here counts the connections made to
@@ -1077,8 +1077,8 @@ func TestCounterStoreFollowsTheTwoSwitches(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, redis=%v", c.name, withRedis), func(t *testing.T) {
 				anyOn := c.budgets || c.tracking
 				cfg := &config.Config{}
-				cfg.AICostManagement.Budgets.Enabled = c.budgets
-				cfg.AICostManagement.Tracking.Enabled = c.tracking
+				cfg.AICost.Budgets.Enabled = c.budgets
+				cfg.AICost.Tracking.Enabled = c.tracking
 				var connections func() int32
 				if withRedis {
 					var address string

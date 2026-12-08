@@ -272,10 +272,11 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
-    And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
-    And the JSON response field "budgets[0].limit" should be "0.01"
-    And the JSON response field "budgets[0].period" should be "day"
+    Then the JSON response field "error.code" should be "900806"
+    And the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
+    And the JSON response field "error.budgets[0].limit" should be "0.01"
+    And the JSON response field "error.budgets[0].period" should be "day"
+    And the JSON response field "error.type" should be "insufficient_quota"
     And the response header "Retry-After" should exist
 
   @BUDGET-015
@@ -421,7 +422,7 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
     # Another team has its own allowance.
     Given I set header "x-team" to "team-b"
@@ -482,7 +483,7 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
   # $0.01 blocking at 10% refuses from $0.001: one $0.00065 call stays under it, a call
   # counted twice ($0.0013) would not.
@@ -544,7 +545,7 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
   @BUDGET-029 @type:negative
   Scenario: A Budget carrying the control plane's fields is refused and nothing is stored
@@ -654,15 +655,15 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
-    And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.code" should be "900806"
+    And the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
     # Provider B is refused by the same total; provider C is not covered.
     When I send a "POST" request to "${CTX:contextB}/openai/v1/chat-cached" until status 429 with body:
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
     When I send a "POST" request to "${CTX:contextC}/openai/v1/chat-cached" with body:
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
@@ -707,7 +708,7 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
+    Then the JSON response field "error.code" should be "900806"
 
     When I delete the Budget "${CTX:budgetName}"
     Then the response status code should be 200
@@ -730,7 +731,7 @@ Feature: Budget management
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
     Then the response status code should be 429
-    And the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    And the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
   @BUDGET-032
   Scenario: A used-up budget made again with a new budget key starts from nothing
@@ -768,7 +769,7 @@ Feature: Budget management
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
+    Then the JSON response field "error.code" should be "900806"
 
     When I delete the Budget "${CTX:budgetName}"
     Then the response status code should be 200

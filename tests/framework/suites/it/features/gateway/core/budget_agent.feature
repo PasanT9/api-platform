@@ -130,11 +130,11 @@ Feature: Budgets on an agent's LLM proxy
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "code" should be "900806"
-    And the JSON response array "budgets" should contain an item with "budget" equal to "${CTX:projectBudget}"
-    And the JSON response array "budgets" should contain an item with "budget" equal to "${CTX:agentBudget}"
-    And the JSON response array "budgets" should contain an item with "budget" equal to "${CTX:keyBudget}"
-    And the JSON response array "budgets" should not contain an item with "budget" equal to "${CTX:otherAgentBudget}"
+    Then the JSON response field "error.code" should be "900806"
+    And the JSON response array "error.budgets" should contain an item with "budget" equal to "${CTX:projectBudget}"
+    And the JSON response array "error.budgets" should contain an item with "budget" equal to "${CTX:agentBudget}"
+    And the JSON response array "error.budgets" should contain an item with "budget" equal to "${CTX:keyBudget}"
+    And the JSON response array "error.budgets" should not contain an item with "budget" equal to "${CTX:otherAgentBudget}"
 
     # A direct call to the provider names no project, agent or key, so none of them charge it.
     When I clear all headers

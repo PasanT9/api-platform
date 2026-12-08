@@ -4602,7 +4602,7 @@ func TestChainCountsBudgetsAsProvider(t *testing.T) {
 	budget := func(role string) *models.PolicyChain {
 		return &models.PolicyChain{Policies: []models.Policy{
 			{Name: "api-key-auth"},
-			{Name: constants.BUDGET_SYSTEM_POLICY_NAME, Params: map[string]interface{}{"role": role}},
+			{Name: constants.AI_COST_SYSTEM_POLICY_NAME, Params: map[string]interface{}{"role": role}},
 		}}
 	}
 	if !chainCountsBudgetsAsProvider(budget("provider")) {

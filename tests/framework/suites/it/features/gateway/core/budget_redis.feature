@@ -71,7 +71,7 @@ Feature: Budget spend kept in Redis
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
 
     When I restart the "gateway-controller" service
     And I restart the "gateway-runtime" service
@@ -82,4 +82,4 @@ Feature: Budget spend kept in Redis
       """
       {"messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"

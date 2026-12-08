@@ -23,8 +23,8 @@ import "testing"
 // The budget policy's name and the header its proxy route sets are part of the wire contract with the
 // policy module (a separate Go module that repeats the header's name): changing either is a decision.
 func TestBudgetNamesArePinned(t *testing.T) {
-	if BUDGET_SYSTEM_POLICY_NAME != "choreolabs_apip_sys_budget" {
-		t.Errorf("budget system policy name = %q", BUDGET_SYSTEM_POLICY_NAME)
+	if AI_COST_SYSTEM_POLICY_NAME != "choreolabs_apip_sys_ai_cost" {
+		t.Errorf("budget system policy name = %q", AI_COST_SYSTEM_POLICY_NAME)
 	}
 	if BudgetAdmittedHeader != "x-choreolabs-budget-admitted" {
 		t.Errorf("admitted header = %q", BudgetAdmittedHeader)

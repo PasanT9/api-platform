@@ -154,7 +154,7 @@ scenarios:
         - feature: suites/it/features/gateway/core/budget_management.feature
           scenario: "An active budget reaches the policy engine, follows its edits and is withdrawn when deactivated or deleted"
   - id: BUDGET-014
-    title: "A Block budget on an LLM provider is used up; the next call is refused with 429 (throttling fault 900806) listing the budget, its limit and period, and Retry-After."
+    title: "A Block budget on an LLM provider is used up; the next call is refused with 429 (throttling fault 900806, error type insufficient_quota) listing the budget, its limit and period, and Retry-After."
     priority: P1
     ui:
       status: exempt

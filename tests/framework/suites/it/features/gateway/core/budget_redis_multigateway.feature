@@ -90,10 +90,10 @@ Feature: Budget spend shared by gateways through Redis
       """
       {"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"
     # Charged $0 and never sent priced traffic: only the first gateway's spend refuses it.
     When I send a "POST" request to the second gateway "${CTX:providerContext}/unknown-llm/v1/no-model-field" until status 429 with body:
       """
       {"messages":[{"role":"user","content":"Hello"}]}
       """
-    Then the JSON response field "budgets[0].budget" should be "${CTX:budgetName}"
+    Then the JSON response field "error.budgets[0].budget" should be "${CTX:budgetName}"

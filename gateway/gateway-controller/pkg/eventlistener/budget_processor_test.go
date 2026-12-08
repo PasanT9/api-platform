@@ -29,7 +29,7 @@ import (
 
 func budgetsOn() *config.Config {
 	cfg := &config.Config{}
-	cfg.AICostManagement.Budgets.Enabled = true
+	cfg.AICost.Budgets.Enabled = true
 	return cfg
 }
 
