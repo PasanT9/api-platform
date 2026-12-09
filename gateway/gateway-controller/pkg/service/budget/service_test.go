@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -216,6 +217,7 @@ func TestCreate_RejectsInvalidBudgets(t *testing.T) {
 		{"expression does not compile", filter, `{"type": "attribute", "expression": "request.Headers["}`, "spec.filters[1].expression"},
 		{"filter expression returns a string", filter, `{"type": "attribute", "expression": "'research'"}`, "spec.filters[1].expression"},
 		{"split expression returns bool", `"blockAt": 95`, `"blockAt": 95, "splitBy": {"type": "attribute", "expression": "true"}`, "spec.limit.splitBy.expression"},
+		{"split expression returns a list of numbers", `"blockAt": 95`, `"blockAt": 95, "splitBy": {"type": "attribute", "expression": "[1, 2]"}`, "spec.limit.splitBy.expression"},
 		{"exemption does not compile", `"filters":`, `"exemptions": [{"type": "attribute", "expression": "request.Auth.Subject =="}], "filters":`, "spec.exemptions[0].expression"},
 		{"expression too costly", filter, `{"type": "attribute", "expression": "` + costlyExpression + `"}`, "spec.filters[1].expression"},
 		{"long expression", filter, `{"type": "attribute", "expression": "true || ` + strings.Repeat("x", 1024) + `"}`, "spec.filters[1].expression"},
@@ -238,6 +240,47 @@ func TestCreate_RejectsInvalidBudgets(t *testing.T) {
 			assertGenericErrors(t, invalid.Errors)
 		})
 	}
+}
+
+func TestCreate_AcceptsListSplitsOfStringsAndOfUnknownType(t *testing.T) {
+	// A list of strings is a split; so is a list whose element type is known only at run
+	// (a claim), which the policy checks per request.
+	for name, expression := range map[string]string{
+		"list of strings":     `['alpha', 'beta']`,
+		"claim, known at run": `request.Auth.Claims[\"groups\"]`,
+		"string":              `request.Auth.Subject`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, _ := newTestService(t)
+			body := strings.Replace(validBudget, `"blockAt": 95`, `"blockAt": 95, "splitBy": {"type": "attribute", "expression": "`+expression+`"}`, 1)
+
+			_, err := svc.Create(CreateParams{Body: []byte(body)})
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+// The budget service is wired to the counter store after the control-plane client can already
+// reach it: a live event reads the spend settings while SetSpend writes them. Run with -race.
+func TestSetSpend_IsSafeWhileEventsRead(t *testing.T) {
+	svc, _ := newTestService(t)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 500; i++ {
+			svc.SetSpend(nil, nil)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 500; i++ {
+			svc.resendUsage("research-team-monthly")
+			_, _ = svc.Usage("research-team-monthly")
+		}
+	}()
+	wg.Wait()
 }
 
 func TestCreate_ReportsEveryError(t *testing.T) {

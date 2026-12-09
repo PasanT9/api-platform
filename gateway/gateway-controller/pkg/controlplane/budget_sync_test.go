@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -184,6 +185,81 @@ func TestSyncBudgets_DoesNotBringBackABudgetAnEventDeletedMeanwhile(t *testing.T
 	client.syncBudgets()
 
 	assert.Equal(t, map[string]string{"b-keep": "kept"}, applier.stored)
+}
+
+// A budget made again under its name while the gateway was away, whose own live event comes
+// during the sync before the old budget is deleted: the event fails (the old budget still holds
+// the name), so it changed nothing, and the sync must still save the budget once the old one is
+// gone.
+func TestSyncBudgets_SavesAReplacementWhoseEventFailedMeanwhile(t *testing.T) {
+	var client *Client
+	client = newManifestTLSServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		client.handleBudgetEvent(budgetEvent(t, "budget.created", "b-new", "org-monthly"))
+		_ = json.NewEncoder(w).Encode(listOf(map[string]string{"b-new": "org-monthly"}))
+	})
+	applier := &namedBudgetApplier{stored: map[string]string{"b-old": "org-monthly"}}
+	client.SetBudgetApplier(applier)
+
+	client.syncBudgets()
+
+	assert.Equal(t, map[string]string{"b-new": "org-monthly"}, applier.stored)
+}
+
+// signalBudgetApplier reports each budget it is asked to save on a channel.
+type signalBudgetApplier struct {
+	applied chan utils.ControlPlaneBudget
+}
+
+func (f *signalBudgetApplier) ApplyControlPlaneBudget(b utils.ControlPlaneBudget, _ string, _ *slog.Logger) error {
+	f.applied <- b
+	return nil
+}
+func (f *signalBudgetApplier) DeleteControlPlaneBudget(string, string, *slog.Logger) error {
+	return nil
+}
+func (f *signalBudgetApplier) ControlPlaneBudgetIDs() ([]string, error) { return nil, nil }
+
+// The client starts before the budget service exists. A connection that is up when the
+// applier is registered had its sync find no applier and do nothing; registering one must run it,
+// or the control plane's budgets stay missing until the next reconnect.
+func TestSetBudgetApplier_RunsTheSyncAConnectionSkipped(t *testing.T) {
+	client := newManifestTLSServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(listOf(map[string]string{"b-1": "org-monthly"}))
+	})
+	// Connected as IsConnected sees it: the state and a connection. The connection is never used.
+	client.state.mu.Lock()
+	client.state.Current, client.state.Conn = Connected, &websocket.Conn{}
+	client.state.mu.Unlock()
+	t.Cleanup(func() {
+		client.state.mu.Lock()
+		client.state.Conn = nil
+		client.state.mu.Unlock()
+	})
+	applier := &signalBudgetApplier{applied: make(chan utils.ControlPlaneBudget, 1)}
+
+	client.SetBudgetApplier(applier)
+
+	select {
+	case b := <-applier.applied:
+		assert.Equal(t, "b-1", b.BudgetID)
+	case <-time.After(5 * time.Second):
+		t.Fatal("registering the applier on a connected client did not run the budget sync")
+	}
+	client.wg.Wait()
+}
+
+// A client that is not connected yet syncs when it connects, as it always did.
+func TestSetBudgetApplier_WaitsForTheConnectionWhenThereIsNone(t *testing.T) {
+	var hits atomic.Int32
+	client := newManifestTLSServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_ = json.NewEncoder(w).Encode(listOf(nil))
+	})
+
+	client.SetBudgetApplier(&signalBudgetApplier{applied: make(chan utils.ControlPlaneBudget, 1)})
+	client.wg.Wait()
+
+	assert.Zero(t, hits.Load(), "no sync before a connection")
 }
 
 // What an event touched only counts for the sync it arrived in.

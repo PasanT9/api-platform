@@ -103,6 +103,34 @@ func postBudget(server *APIServer, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// An oversized body is refused with 413 before it is read whole, as the other write
+// handlers do, and changes nothing.
+func TestBudgetWrites_RefuseAnOversizedBody(t *testing.T) {
+	oversized := `{"padding": "` + strings.Repeat("x", maxBudgetRequestBodyBytes) + `"}`
+
+	t.Run("create", func(t *testing.T) {
+		server := newBudgetTestServer(t)
+
+		rec := postBudget(server, oversized)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body.String())
+		stored, err := server.budgetService.List()
+		require.NoError(t, err)
+		assert.Empty(t, stored)
+	})
+
+	t.Run("update", func(t *testing.T) {
+		server := newBudgetTestServer(t)
+		require.Equal(t, http.StatusCreated, postBudget(server, testBudgetBody).Code)
+
+		rec := budgetRequest(server, http.MethodPut, "research-team-monthly", oversized)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body.String())
+		got := budgetRequest(server, http.MethodGet, "research-team-monthly", "")
+		assert.Equal(t, http.StatusOK, got.Code, "the stored budget is untouched")
+	})
+}
+
 func TestCreateBudget_Created(t *testing.T) {
 	server := newBudgetTestServer(t)
 
