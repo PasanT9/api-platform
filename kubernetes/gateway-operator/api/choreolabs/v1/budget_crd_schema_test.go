@@ -37,7 +37,7 @@ import (
 // per-agent split, a provider filter, an attribute filter, exemptions of each type and
 // an early block point.
 const budgetWorkedExample = `
-apiVersion: gateway.api-platform.wso2.com/v1
+apiVersion: gateway.choreolabs.com/v1
 kind: Budget
 metadata:
   name: online-shop-agent-daily
@@ -80,7 +80,7 @@ func TestBudgetCRDAcceptsExamples(t *testing.T) {
 	cases := map[string]string{
 		"worked example": budgetWorkedExample,
 		"minimal": `
-apiVersion: gateway.api-platform.wso2.com/v1
+apiVersion: gateway.choreolabs.com/v1
 kind: Budget
 metadata:
   name: minimal
@@ -139,6 +139,41 @@ func TestBudgetCRDAcceptsBudgetKeys(t *testing.T) {
 				t.Errorf("%s schema rejected budgetKey %q: %v", version, key, errs.ToAggregate())
 			}
 		}
+	}
+}
+
+// TestBudgetCRDAcceptsEveryTypeTheGatewayTakes keeps the type lists of filters, splitBy
+// and exemptions the same as the management API's.
+func TestBudgetCRDAcceptsEveryTypeTheGatewayTakes(t *testing.T) {
+	validators := budgetSchemaValidators(t)
+	for _, kind := range []string{"llmProvider", "project", "agent", "apiKey", "environment", "attribute"} {
+		entry := func() map[string]interface{} {
+			if kind == "attribute" {
+				return map[string]interface{}{"type": kind, "expression": "true"}
+			}
+			return map[string]interface{}{"type": kind, "id": "one"}
+		}
+		obj := budgetWorkedExampleObject(t)
+		spec := obj["spec"].(map[string]interface{})
+		spec["filters"] = []interface{}{entry()}
+		spec["exemptions"] = []interface{}{entry()}
+		split := map[string]interface{}{"type": kind}
+		if kind == "attribute" {
+			split["expression"] = "request.Path"
+		}
+		budgetLimit(obj)["splitBy"] = split
+		for version, validator := range validators {
+			if errs := validator.validate(obj); len(errs) > 0 {
+				t.Errorf("%s schema rejected type %q: %v", version, kind, errs.ToAggregate())
+			}
+		}
+	}
+}
+
+// TestBudgetCRDIsInTheChoreoLabsGroup: the Budget has its own API group.
+func TestBudgetCRDIsInTheChoreoLabsGroup(t *testing.T) {
+	if group := budgetCRD(t).Spec.Group; group != "gateway.choreolabs.com" || GroupVersion.Group != group {
+		t.Fatalf("CRD group %q, Go group %q, want gateway.choreolabs.com", group, GroupVersion.Group)
 	}
 }
 
@@ -314,8 +349,8 @@ func budgetCRD(t *testing.T) apiextensionsv1.CustomResourceDefinition {
 	if !ok {
 		t.Fatal("cannot determine test file location")
 	}
-	path := filepath.Join(filepath.Dir(thisFile), "..", "..", "config", "crd", "bases",
-		"gateway.api-platform.wso2.com_budgets.yaml")
+	path := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "config", "crd", "bases",
+		"gateway.choreolabs.com_budgets.yaml")
 
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -33,6 +33,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
+	choreolabsv1 "github.com/wso2/api-platform/kubernetes/gateway-operator/api/choreolabs/v1"
+
 	apiv1 "github.com/wso2/api-platform/kubernetes/gateway-operator/api/v1"
 	"github.com/wso2/api-platform/kubernetes/gateway-operator/internal/config"
 	"github.com/wso2/api-platform/kubernetes/gateway-operator/internal/gatewayclient"
@@ -40,20 +42,20 @@ import (
 
 // onlineShopBudget builds the sample Budget: each Online Shop agent gets $25 a day on one
 // provider, with an exempt agent and labels.
-func onlineShopBudget() *apiv1.Budget {
-	return &apiv1.Budget{
+func onlineShopBudget() *choreolabsv1.Budget {
+	return &choreolabsv1.Budget{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "online-shop-agent-daily", Namespace: "apigateway-demo",
 			Labels: map[string]string{"gateway": "default"},
 		},
-		Spec: apiv1.BudgetConfigData{
-			Labels: []apiv1.BudgetLabel{"finance", "agents"},
-			Limit: apiv1.BudgetLimit{
+		Spec: choreolabsv1.BudgetConfigData{
+			Labels: []choreolabsv1.BudgetLabel{"finance", "agents"},
+			Limit: choreolabsv1.BudgetLimit{
 				Amount: "25.00", Period: "day", Action: "block", BlockAt: ptr(int32(90)),
-				SplitBy: &apiv1.BudgetSplit{Type: "agent"},
+				SplitBy: &choreolabsv1.BudgetSplit{Type: "agent"},
 			},
-			Filters: []apiv1.BudgetFilter{{Type: "llmProvider", Id: ptr("mock-openai")}},
-			Exemptions: []apiv1.BudgetExemption{
+			Filters: []choreolabsv1.BudgetFilter{{Type: "llmProvider", Id: ptr("mock-openai")}},
+			Exemptions: []choreolabsv1.BudgetExemption{
 				{Type: "agent", Project: ptr("online-shop"), Id: ptr("returns-bot")},
 			},
 		},
@@ -153,7 +155,7 @@ func TestBudgetDeploy_SendsTheLimitFiltersAndExemptions(t *testing.T) {
 
 func TestBudgetDeploy_OmitsWhatTheCRLeavesOut(t *testing.T) {
 	cr := onlineShopBudget()
-	cr.Spec = apiv1.BudgetConfigData{Limit: apiv1.BudgetLimit{Amount: "0.50", Period: "month", Action: "allow"}}
+	cr.Spec = choreolabsv1.BudgetConfigData{Limit: choreolabsv1.BudgetLimit{Amount: "0.50", Period: "month", Action: "allow"}}
 	endpoint, seen := fakeManagementAPI(t, false)
 	_, err := (&budgetAdapter{}).Deploy(context.Background(), nil, endpoint, cr, nil)
 	require.NoError(t, err)
@@ -278,7 +280,7 @@ func TestBudgetAdapterIdentity(t *testing.T) {
 	require.False(t, a.IsUUIDKeyed(), "a budget is addressed by its name, not a gateway-issued UUID")
 	require.Equal(t, "online-shop-agent-daily", a.Handle(cr))
 	require.Equal(t, budgetFinalizer, a.FinalizerName())
-	require.IsType(t, &apiv1.Budget{}, a.NewObject())
+	require.IsType(t, &choreolabsv1.Budget{}, a.NewObject())
 	require.Same(t, &cr.Status, a.GetStatus(cr))
 
 	a.SetStatusId(cr, "x")
@@ -302,10 +304,12 @@ func budgetFailureCondition(t *testing.T, deployErr error) *metav1.Condition {
 	t.Helper()
 	cr := onlineShopBudget()
 	cr.Generation = 1
+	scheme := agentTestScheme(t)
+	require.NoError(t, choreolabsv1.AddToScheme(scheme))
 	k8sClient := fake.NewClientBuilder().
-		WithScheme(agentTestScheme(t)).
+		WithScheme(scheme).
 		WithObjects(cr).
-		WithStatusSubresource(&apiv1.Budget{}).
+		WithStatusSubresource(&choreolabsv1.Budget{}).
 		Build()
 	r := NewBudgetReconciler(k8sClient, &config.OperatorConfig{}, slog.Default(), NewResourceTracker())
 
@@ -313,7 +317,7 @@ func budgetFailureCondition(t *testing.T, deployErr error) *metav1.Condition {
 	_, err := r.handleDeploymentError(context.Background(), cr, "Budget|key", entry, deployErr)
 	require.NoError(t, err)
 
-	var latest apiv1.Budget
+	var latest choreolabsv1.Budget
 	require.NoError(t, k8sClient.Get(context.Background(), types.NamespacedName{Namespace: cr.Namespace, Name: cr.Name}, &latest))
 	return meta.FindStatusCondition(latest.Status.Conditions, apiv1.ConditionProgrammed)
 }
@@ -345,9 +349,9 @@ func TestBudgetCondition_ConflictsAreDeploymentFailures(t *testing.T) {
 // silent no-op: a Budget made before its gateway would never be reconciled once the gateway
 // appears.
 func TestBudgetListHelpersWired(t *testing.T) {
-	require.IsType(t, &apiv1.BudgetList{}, newObjectListSameType(&apiv1.BudgetList{}))
+	require.IsType(t, &choreolabsv1.BudgetList{}, newObjectListSameType(&choreolabsv1.BudgetList{}))
 
-	list := &apiv1.BudgetList{Items: []apiv1.Budget{
+	list := &choreolabsv1.BudgetList{Items: []choreolabsv1.Budget{
 		{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "ns"}},
 	}}
@@ -362,12 +366,13 @@ func TestBudgetListHelpersWired(t *testing.T) {
 func TestGatewayEventEnqueuesEveryBudget(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(apiv1.AddToScheme(scheme))
+	utilruntime.Must(choreolabsv1.AddToScheme(scheme))
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		&apiv1.Budget{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}},
-		&apiv1.Budget{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "ns"}},
+		&choreolabsv1.Budget{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}},
+		&choreolabsv1.Budget{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "ns"}},
 	).Build()
 
-	requests := enqueueAllOfKind(k8sClient, &apiv1.BudgetList{})(context.Background(),
+	requests := enqueueAllOfKind(k8sClient, &choreolabsv1.BudgetList{})(context.Background(),
 		&apiv1.APIGateway{ObjectMeta: metav1.ObjectMeta{Name: "gw", Namespace: "ns"}})
 
 	require.Len(t, requests, 2)
