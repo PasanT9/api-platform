@@ -89,7 +89,7 @@ type AICostConfig struct {
 	Budgets  BudgetsConfig        `koanf:"budgets"`
 }
 
-// AnyEnabled reports whether cost tracking or budgets is on: either one places the budget
+// AnyEnabled reports whether cost tracking or budgets is on: either one places the AI cost
 // system policy and llm-cost on LLM routes and needs model prices.
 func (c AICostConfig) AnyEnabled() bool {
 	return c.Budgets.Enabled || c.Tracking.Enabled
@@ -100,6 +100,8 @@ func (c AICostConfig) AnyEnabled() bool {
 // model, and reports it to the control plane, independently of budget enforcement. Off by
 // default: it places the AI cost system policy (and llm-cost) on every LLM route.
 type AICostTrackingConfig struct {
+	// migrate:next added/compatible
+	//   New. Off (the default) counts nothing and adds no policy to any route.
 	Enabled bool `koanf:"enabled"`
 }
 
@@ -259,11 +261,13 @@ type Controller struct {
 	EventHub     EventHubConfig     `koanf:"event_hub"`
 }
 
-// BudgetsConfig is the [ai_cost.budgets] section. Enabled turns budgets on: the budget system
+// BudgetsConfig is the [ai_cost.budgets] section. Enabled turns budgets on: the AI cost system
 // policy on LLM routes, the gateway's budget API, budgets from the control plane, and
 // spend reports to it. Off by default, so a gateway that does not use budgets runs exactly
 // as without them. Budgets keep their spend in the shared counters ([counters]).
 type BudgetsConfig struct {
+	// migrate:next added/compatible
+	//   New. Off (the default) leaves LLM routes as configured; the budget API answers 404.
 	Enabled bool `koanf:"enabled"`
 }
 
@@ -273,6 +277,9 @@ type BudgetsConfig struct {
 // cost counters (cost tracking) that the engines report to the controller are kept apart,
 // as running totals in its memory.
 type CountersConfig struct {
+	// migrate:next added/compatible
+	//   New [counters.redis] keys. Used only with cost tracking or budgets on; off (the
+	//   default) keeps the counters in the controller's memory.
 	Redis CountersRedisConfig `koanf:"redis"`
 }
 

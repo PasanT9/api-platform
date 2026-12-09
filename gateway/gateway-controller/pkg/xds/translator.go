@@ -3134,7 +3134,7 @@ func (t *Translator) stripClientCertificateHeaders(r *route.Route) {
 	}
 }
 
-// chainCountsBudgetsAsProvider reports whether a route's chain holds the budget system
+// chainCountsBudgetsAsProvider reports whether a route's chain holds the AI cost system
 // policy in its provider role: the route an LLM provider is called from.
 func chainCountsBudgetsAsProvider(chain *models.PolicyChain) bool {
 	if chain == nil {

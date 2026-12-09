@@ -1063,7 +1063,7 @@ enabled = '{{ env "APIP_GW_AI_COST_TRACKING_ENABLED" "false" }}'
 
 [ai_cost.budgets]
 # Enable budget enforcement, gateway budget APIs, and synchronization with the control
-# plane: LLM provider routes and single-provider LLM proxy routes carry the budget system
+# plane: LLM provider routes and single-provider LLM proxy routes carry the AI cost system
 # policy. Off (the default), none of this runs and LLM routes stay exactly as configured.
 enabled = '{{ env "APIP_GW_AI_COST_BUDGETS_ENABLED" "false" }}'
 
